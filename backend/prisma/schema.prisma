@@ -1,0 +1,185 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id                  String                @id @default(uuid()) @db.Uuid
+  email               String                @unique
+  name                String?
+  passwordHash        String                @default("")
+  masteryVelocity     Float                 @default(0.0)
+  learningStyleTag    String                @default("general")
+  books               Book[]
+  notes               Note[]
+  studentConceptStates StudentConceptState[]
+  studentQuestions    StudentQuestion[]
+  refreshTokens       RefreshToken[]
+  usageLogs           UsageLog[]
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+}
+
+model Book {
+  id               String            @id @default(uuid()) @db.Uuid
+  slug             String            // e.g. "ross_probability_statistics" or "atomic_habits"
+  title            String
+  author           String            @default("")
+  domain           String            @default("general")
+  ownerId          String            @db.Uuid
+  owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  chapters         Chapter[]
+  notes            Note[]
+  concepts         Concept[]
+  edges            Edge[]
+  chunks           Chunk[]
+  studentQuestions StudentQuestion[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@unique([ownerId, slug])
+}
+
+model Chapter {
+  id        String     @id @default(uuid()) @db.Uuid
+  bookId    String     @db.Uuid
+  num       Int
+  title     String
+  color     String
+  desc      String
+  topics    String     // JSON-serialized array
+  pages     String
+  book      Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@unique([bookId, num])
+}
+
+model Note {
+  id         String     @id @default(uuid()) @db.Uuid
+  userId     String     @db.Uuid
+  bookId     String     @db.Uuid
+  chapterNum Int
+  formulas   String     @default("")
+  insights   String     @default("")
+  problems   String     @default("")
+  drawing    String     @default("")
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book       Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@unique([userId, bookId, chapterNum])
+}
+
+model Concept {
+  id            String                @id @default(uuid()) @db.Uuid
+  sqliteId      String?               @unique // To map references from old sqlite notes
+  bookId        String                @db.Uuid
+  chapterNum    Int
+  title         String                @default("")
+  info          String                @default("")
+  keywords      String                @default("[]")
+  parentId      String?               @db.Uuid
+  aiExplanation String                @default("")
+  type          String                @default("concept")
+  
+  book          Book                  @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  parent        Concept?              @relation("ConceptParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children      Concept[]             @relation("ConceptParent")
+  sourceEdges   Edge[]                @relation("SourceEdges")
+  targetEdges   Edge[]                @relation("TargetEdges")
+  studentStates StudentConceptState[]
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+}
+
+model Edge {
+  id        String   @id @default(uuid()) @db.Uuid
+  bookId    String   @db.Uuid
+  sourceId  String   @db.Uuid
+  targetId  String   @db.Uuid
+  relation  String
+  status    String   @default("PENDING")
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  source    Concept  @relation("SourceEdges", fields: [sourceId], references: [id], onDelete: Cascade)
+  target    Concept  @relation("TargetEdges", fields: [targetId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([bookId, sourceId, targetId, relation])
+}
+
+model Chunk {
+  id         String   @id @default(uuid()) @db.Uuid
+  sqliteId   String?  @unique
+  bookId     String   @db.Uuid
+  chapterNum Int
+  chunkType  String
+  content    String
+  tags       String   @default("[]")
+  metadata   String   @default("{}")
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model UsageLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @db.Uuid
+  action    String
+  timestamp BigInt
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model StudentConceptState {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  conceptId    String   @db.Uuid
+  interval     Int      @default(0)
+  repetition   Int      @default(0)
+  easeFactor   Float    @default(2.5)
+  nextReview   BigInt   @default(0)
+  drawing      String   @default("")
+  mastery      Float    @default(0.0)
+  slipsCount   Int      @default(0)
+  guessesCount Int      @default(0)
+  
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concept     Concept  @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, conceptId])
+}
+
+model StudentQuestion {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  bookId     String   @db.Uuid
+  chapterNum Int
+  question   String
+  answer     String
+  category   String   // Bloom's levels: Remember, Understand, Apply, Analyze, Evaluate, Create
+  complexity Float    // Bloom level scale 1-6 + sub-score
+  createdAt  DateTime @default(now())
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  token     String   @unique
+  userId    String   @db.Uuid
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
