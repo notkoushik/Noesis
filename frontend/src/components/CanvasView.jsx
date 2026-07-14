@@ -249,6 +249,8 @@ const CustomEdge = ({
     }
   };
 
+  console.log('CustomEdge Render:', { id, sourceX, sourceY, targetX, targetY, edgePath, labelX, labelY, markerEnd });
+
   const markerUrl = typeof markerEnd === 'string'
     ? markerEnd
     : (markerEnd && markerEnd.id)

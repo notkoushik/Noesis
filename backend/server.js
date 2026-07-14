@@ -1554,11 +1554,13 @@ Respond ONLY with a valid JSON block containing:
 
 // Global error handling middleware for DomainError translation
 app.use((err, req, res, next) => {
+  const logger = (req.ctx && req.ctx.logger) ? req.ctx.logger : console;
+
   if (err instanceof DomainError) {
-    req.ctx.logger.warn(`Domain error occurred: ${err.message}`);
+    logger.warn(`Domain error occurred: ${err.message}`);
     return res.status(err.statusCode).json({ error: err.message });
   }
-  req.ctx.logger.error(`Internal Server Error:`, err);
+  logger.error(`Internal Server Error:`, err);
   res.status(500).json({ error: 'An unexpected internal server error occurred.' });
 });
 
