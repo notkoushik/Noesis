@@ -43,6 +43,7 @@ const TextCardNode = ({ data, id }) => {
   const [title, setTitle] = useState(data.title || 'Note Card');
   const [text, setText] = useState(data.text || '');
   const [colorIdx, setColorIdx] = useState(data.color || '3');
+  const [showColorDropdown, setShowColorDropdown] = useState(false);
 
   const colorStyle = PRESET_COLORS[colorIdx] || PRESET_COLORS['3'];
   const shape = data.shape || 'rectangle';
@@ -134,46 +135,75 @@ const TextCardNode = ({ data, id }) => {
       </div>
 
       {isEditing && (
-        <div className="canvas-color-picker nodrag" style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(2, 1fr)',
-          gap: '6px',
-          marginTop: '10px',
-          padding: '8px',
-          borderRadius: '6px',
-          background: 'var(--color-surface-offset)',
-          border: '1px solid var(--color-border)'
-        }}>
-          {Object.keys(PRESET_COLORS).map((idx) => (
-            <div 
-              key={idx}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                padding: '4px 6px',
-                borderRadius: '4px',
-                background: colorIdx === idx ? 'rgba(255, 255, 255, 0.05)' : 'transparent',
-                border: colorIdx === idx ? `1px solid ${PRESET_COLORS[idx].border}` : '1px solid transparent',
-                transition: 'all 0.15s ease'
-              }}
-              onClick={() => handleColorChange(idx)}
-            >
-              <div 
-                style={{ 
-                  backgroundColor: PRESET_COLORS[idx].border,
-                  width: '8px',
-                  height: '8px',
-                  borderRadius: '50%',
-                  flexShrink: 0
-                }}
-              />
-              <span style={{ fontSize: '9px', color: 'var(--color-text-muted)' }}>
-                {PRESET_COLORS[idx].label}
-              </span>
+        <div className="canvas-color-picker-container nodrag" style={{ position: 'relative', marginTop: '10px' }}>
+          <label style={{ fontSize: '9px', color: 'var(--color-text-faint)', display: 'block', marginBottom: '4px' }}>
+            Card Category:
+          </label>
+          <div 
+            onClick={() => setShowColorDropdown(!showColorDropdown)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '6px 10px',
+              borderRadius: '6px',
+              background: 'var(--color-surface-offset)',
+              border: `1px solid ${colorStyle.border}`,
+              cursor: 'pointer',
+              fontSize: '11px',
+              color: 'var(--color-text)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ backgroundColor: colorStyle.border, width: '8px', height: '8px', borderRadius: '50%' }} />
+              <span>{colorStyle.label}</span>
             </div>
-          ))}
+            <span style={{ fontSize: '8px', opacity: 0.6 }}>▼</span>
+          </div>
+
+          {showColorDropdown && (
+            <div style={{
+              position: 'absolute',
+              top: '100%',
+              left: 0,
+              right: 0,
+              marginTop: '4px',
+              background: 'var(--color-surface-dynamic)',
+              backdropFilter: 'blur(10px)',
+              border: '1px solid var(--color-border-strong)',
+              borderRadius: '6px',
+              zIndex: 9999,
+              boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+              maxHeight: '150px',
+              overflowY: 'auto'
+            }}>
+              {Object.keys(PRESET_COLORS).map((idx) => (
+                <div
+                  key={idx}
+                  onClick={() => {
+                    handleColorChange(idx);
+                    setShowColorDropdown(false);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '6px 10px',
+                    cursor: 'pointer',
+                    fontSize: '11px',
+                    color: 'var(--color-text)',
+                    background: colorIdx === idx ? 'rgba(255,255,255,0.06)' : 'transparent',
+                    borderBottom: '1px solid var(--color-divider)'
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.04)'}
+                  onMouseLeave={(e) => e.currentTarget.style.background = colorIdx === idx ? 'rgba(255,255,255,0.06)' : 'transparent'}
+                >
+                  <div style={{ backgroundColor: PRESET_COLORS[idx].border, width: '8px', height: '8px', borderRadius: '50%' }} />
+                  <span>{PRESET_COLORS[idx].label}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
