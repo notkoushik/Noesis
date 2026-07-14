@@ -3063,26 +3063,26 @@ a, button, [role="button"], input, textarea, select {
 
 /* Edge Line SVG styling rules */
 .react-flow__edge-path {
-  stroke: var(--color-text-muted) !important;
-  stroke-width: 2px !important;
-  stroke-opacity: 0.50 !important;
+  stroke: #a991ff !important;
+  stroke-width: 2.2px !important;
+  stroke-opacity: 0.70 !important;
   fill: none !important;
 }
 .react-flow__edge.selected .react-flow__edge-path,
 .react-flow__edge:hover .react-flow__edge-path {
-  stroke: var(--color-primary) !important;
+  stroke: #c7b9ff !important;
   stroke-opacity: 0.95 !important;
   stroke-width: 2.5px !important;
 }
 
 /* Edge Arrowhead marker styling rules */
 .react-flow__arrowhead path {
-  fill: var(--color-text-muted) !important;
-  opacity: 0.65 !important;
+  fill: #a991ff !important;
+  opacity: 0.75 !important;
 }
 .react-flow__edge.selected .react-flow__arrowhead path,
 .react-flow__edge:hover .react-flow__arrowhead path {
-  fill: var(--color-primary) !important;
+  fill: #c7b9ff !important;
   opacity: 0.95 !important;
 }
 

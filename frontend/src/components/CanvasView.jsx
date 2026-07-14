@@ -27,14 +27,14 @@ import {
 } from 'lucide-react';
 import MathMarkdown from './MathMarkdown';
 
-// Preset colors mapped to standard theme styles
+// Preset colors mapped to standard theme styles and categories
 const PRESET_COLORS = {
-  '1': { border: '#38bdf8', bg: 'rgba(56, 189, 248, 0.08)' }, // Blue
-  '2': { border: '#fb923c', bg: 'rgba(251, 146, 60, 0.08)' }, // Orange
-  '3': { border: '#a78bfa', bg: 'rgba(167, 139, 250, 0.08)' }, // Purple
-  '4': { border: '#34d399', bg: 'rgba(52, 211, 153, 0.08)' }, // Green
-  '5': { border: '#f87171', bg: 'rgba(248, 113, 113, 0.08)' }, // Red
-  '6': { border: '#a2a1a8', bg: 'rgba(162, 161, 168, 0.08)' }  // Grey
+  '1': { border: '#38bdf8', bg: 'rgba(56, 189, 248, 0.08)', label: 'Study/Review' }, // Blue
+  '2': { border: '#fb923c', bg: 'rgba(251, 146, 60, 0.08)', label: 'Formula/Axiom' }, // Orange
+  '3': { border: '#a78bfa', bg: 'rgba(167, 139, 250, 0.08)', label: 'Concept/Topic' }, // Purple
+  '4': { border: '#34d399', bg: 'rgba(52, 211, 153, 0.08)', label: 'Fact/Solved' }, // Green
+  '5': { border: '#f87171', bg: 'rgba(248, 113, 113, 0.08)', label: 'Problem/Question' }, // Red
+  '6': { border: '#a2a1a8', bg: 'rgba(162, 161, 168, 0.08)', label: 'General/Draft' }  // Grey
 };
 
 // ── CUSTOM TEXT CARD NODE ──
@@ -82,7 +82,24 @@ const TextCardNode = ({ data, id }) => {
             style={{ borderBottom: `1px solid ${colorStyle.border}` }}
           />
         ) : (
-          <span className="canvas-node-title" style={{ color: colorStyle.border }}>{title}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+            <span className="canvas-node-title" style={{ color: colorStyle.border }}>{title}</span>
+            <span className="canvas-node-badge" style={{ 
+              fontSize: '8px', 
+              fontWeight: '600',
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+              padding: '1px 5px', 
+              borderRadius: '4px',
+              width: 'fit-content',
+              backgroundColor: colorStyle.bg, 
+              color: colorStyle.border, 
+              border: `1px solid ${colorStyle.border}`,
+              marginTop: '2px'
+            }}>
+              {colorStyle.label}
+            </span>
+          </div>
         )}
 
         <div className="canvas-node-actions nodrag">
@@ -117,14 +134,45 @@ const TextCardNode = ({ data, id }) => {
       </div>
 
       {isEditing && (
-        <div className="canvas-color-picker nodrag">
+        <div className="canvas-color-picker nodrag" style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, 1fr)',
+          gap: '6px',
+          marginTop: '10px',
+          padding: '8px',
+          borderRadius: '6px',
+          background: 'var(--color-surface-offset)',
+          border: '1px solid var(--color-border)'
+        }}>
           {Object.keys(PRESET_COLORS).map((idx) => (
             <div 
               key={idx}
-              className={`canvas-color-dot ${colorIdx === idx ? 'active' : ''}`}
-              style={{ backgroundColor: PRESET_COLORS[idx].border }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+                padding: '4px 6px',
+                borderRadius: '4px',
+                background: colorIdx === idx ? 'rgba(255, 255, 255, 0.05)' : 'transparent',
+                border: colorIdx === idx ? `1px solid ${PRESET_COLORS[idx].border}` : '1px solid transparent',
+                transition: 'all 0.15s ease'
+              }}
               onClick={() => handleColorChange(idx)}
-            />
+            >
+              <div 
+                style={{ 
+                  backgroundColor: PRESET_COLORS[idx].border,
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '50%',
+                  flexShrink: 0
+                }}
+              />
+              <span style={{ fontSize: '9px', color: 'var(--color-text-muted)' }}>
+                {PRESET_COLORS[idx].label}
+              </span>
+            </div>
           ))}
         </div>
       )}
@@ -262,7 +310,7 @@ const CustomEdge = ({
       <path
         id={id}
         style={{
-          stroke: 'var(--color-primary)',
+          stroke: '#a991ff',
           strokeWidth: 2,
           fill: 'none',
           ...style
