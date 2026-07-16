@@ -32,13 +32,13 @@ import {
   verifyAccessToken, 
   generateRefreshToken 
 } from './infrastructure/security/auth.js';
-import { requestLocalStorage, resolveBookId } from './infrastructure/prisma/utils.js';
+import { requestLocalStorage, resolveBookId, toUUID } from './infrastructure/prisma/utils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load environment variables
-dotenv.config();
+// Always load the backend environment, regardless of the folder used to start Node.
+dotenv.config({ path: path.join(__dirname, '.env') });
 
 // Patch BigInt serialization globally to prevent JSON stringify crashes
 BigInt.prototype.toJSON = function () {
@@ -51,6 +51,18 @@ const PORT = process.env.PORT || 5000;
 const SYSTEM_USER_ID = '88888888-8888-4888-8888-888888888888';
 
 let coprocessorProcess = null;
+
+const ingestTasks = new Map();
+
+// Helper to clean up tasks older than 30 mins
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, task] of ingestTasks.entries()) {
+    if (now - task.timestamp > 1800000) { // 30 minutes
+      ingestTasks.delete(id);
+    }
+  }
+}, 300000); // every 5 minutes
 
 // Express async error handling helper
 const asyncHandler = (fn) => (req, res, next) => {
@@ -446,12 +458,43 @@ async function groqChat(prompt, model = 'llama-3.1-8b-instant', maxTokens = 512)
   return response.choices[0]?.message?.content?.trim() || '';
 }
 
+async function ollamaChat(prompt, model = process.env.LOCAL_LLM_MODEL || 'local-qwen:latest', maxTokens = 4096) {
+  const response = await fetch(process.env.LOCAL_LLM_URL || 'http://localhost:11434/api/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      prompt,
+      stream: false,
+      keep_alive: '10m',
+      options: { num_ctx: 4096, num_predict: maxTokens, temperature: 0.2 }
+    })
+  });
+  if (!response.ok) throw new Error(`Ollama HTTP ${response.status}`);
+  const data = await response.json();
+  return data.response?.trim() || '';
+}
+
 // ── Resilient AI helper ───────────────────────────────────────────────────────
-// Tries Gemini (gemini-1.5-flash — more stable quota), retries once on 503,
+// Tries Gemini (gemini-2.5-flash — more stable quota), retries once on 503,
 // then automatically falls back to Groq. No endpoint ever needs to handle
 // provider errors manually.
-async function callAI(parts, { geminiModel = 'gemini-1.5-flash', groqModel = 'llama-3.3-70b-versatile', maxTokens = 4096, retries = 1 } = {}) {
-  // --- Try Gemini ---
+async function callAI(parts, { geminiModel = 'gemini-2.5-flash', groqModel = 'llama-3.3-70b-versatile', maxTokens = 4096, retries = 1 } = {}) {
+  const isTextOnly = typeof parts === 'string' || (Array.isArray(parts) && parts.every(p => typeof p === 'string'));
+  const textParts = Array.isArray(parts) ? parts.filter(p => typeof p === 'string').join('\n\n') : String(parts);
+
+  if (process.env.LLM_MODE === 'local' && isTextOnly && textParts.trim()) {
+    try {
+      const localModel = process.env.LOCAL_LLM_MODEL || 'local-qwen:latest';
+      console.log(`[callAI] Querying local Ollama (${localModel})...`);
+      const text = await ollamaChat(textParts, localModel, maxTokens);
+      if (text) return text;
+    } catch (err) {
+      console.warn(`[callAI] Local Ollama failed; falling back to Gemini/Groq: ${err.message}`);
+    }
+  }
+
+  // --- Gemini fallback (also used for image requests) ---
   if (aiClient) {
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
@@ -477,9 +520,6 @@ async function callAI(parts, { geminiModel = 'gemini-1.5-flash', groqModel = 'll
 
   // --- Groq fallback (text-only, images not supported) ---
   if (groqClient) {
-    const textParts = Array.isArray(parts)
-      ? parts.filter(p => typeof p === 'string').join('\n\n')
-      : String(parts);
     if (textParts.trim().length > 0) {
       console.log(`[callAI] Using Groq fallback (${groqModel})...`);
       const response = await groqClient.chat.completions.create({
@@ -567,7 +607,7 @@ Respond with ONLY the single domain word from the list above. No explanation, no
       return valid.includes(domain.toLowerCase()) ? domain.toLowerCase() : 'general';
     }
     if (aiClient) {
-      const model = aiClient.getGenerativeModel({ model: 'gemini-1.5-flash-lite' });
+      const model = aiClient.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
       const result = await model.generateContent(prompt);
       const domain = result.response.text().trim().toLowerCase();
       const valid = ['mathematics','business','medicine','physics','chemistry','computer_science','law','humanities','general'];
@@ -669,7 +709,7 @@ Ensure the output is valid JSON. Do not wrap in markdown or add text outside of 
     // callAI handles Gemini → retry → Groq fallback automatically
     rawText = await callAI(
       [PARSE_PROMPT, `Raw Index Text Input:\n${text}`],
-      { geminiModel: 'gemini-1.5-flash', groqModel: 'llama-3.3-70b-versatile', maxTokens: 4096 }
+      { geminiModel: 'gemini-2.5-flash', groqModel: 'llama-3.3-70b-versatile', maxTokens: 4096 }
     );
   } else {
     let base64Images = [];
@@ -696,7 +736,7 @@ Ensure the output is valid JSON. Do not wrap in markdown or add text outside of 
     // Images require Gemini (Groq doesn't support vision) — callAI will retry on 503
     rawText = await callAI(
       [PARSE_PROMPT, ...imageParts],
-      { geminiModel: 'gemini-1.5-flash', maxTokens: 4096 }
+      { geminiModel: 'gemini-2.5-flash', maxTokens: 4096 }
     );
 
     await usageRepository.logAction({ userId: req.ctx.userId, action: 'image_index_parse', timestamp: Date.now() });
@@ -732,11 +772,726 @@ app.post('/api/book/chapters/save', asyncHandler(async (req, res) => {
   res.json({ success: true, message: `Successfully saved ${chapters.length} chapters!` });
 }));
 
-// Get all notes with their concepts for a book workspace
+// --- TUTOR CURRICULUM BUILDER API ENDPOINTS ---
+
+// 1. Fetch concepts for a book/chapter with optional status filter
+app.get('/api/tutor/concepts', asyncHandler(async (req, res) => {
+  const { book_id, chapter_num, status } = req.query;
+  if (!book_id) {
+    return res.status(400).json({ error: 'Book ID is required' });
+  }
+
+  const resolvedBookId = await resolveBookId(book_id);
+  if (!resolvedBookId) {
+    return res.status(404).json({ error: 'Book workspace not found' });
+  }
+
+  const prisma = getPrismaClient();
+  const whereClause = { bookId: resolvedBookId };
+  
+  if (chapter_num) {
+    whereClause.chapterNum = parseInt(chapter_num, 10);
+  }
+  if (status) {
+    whereClause.status = status;
+  }
+
+  const concepts = await prisma.concept.findMany({
+    where: whereClause,
+    orderBy: { createdAt: 'asc' }
+  });
+
+  res.json({ success: true, concepts });
+}));
+
+// 2. Update a single concept card details and status
+app.post('/api/tutor/concepts/update', asyncHandler(async (req, res) => {
+  const { id, title, info, keywords, aiExplanation, type, status } = req.body;
+  if (!id) {
+    return res.status(400).json({ error: 'Concept ID is required' });
+  }
+
+  const prisma = getPrismaClient();
+  const updateData = {};
+  
+  if (title !== undefined) updateData.title = title;
+  if (info !== undefined) updateData.info = info;
+  if (keywords !== undefined) {
+    updateData.keywords = typeof keywords === 'string' ? keywords : JSON.stringify(keywords);
+  }
+  if (aiExplanation !== undefined) updateData.aiExplanation = aiExplanation;
+  if (type !== undefined) updateData.type = type;
+  if (status !== undefined) updateData.status = status;
+
+  const concept = await prisma.concept.update({
+    where: { id },
+    data: updateData
+  });
+
+  res.json({ success: true, message: 'Concept updated successfully', concept });
+}));
+
+// 3. Bulk approve concepts
+app.post('/api/tutor/concepts/approve', asyncHandler(async (req, res) => {
+  const { ids } = req.body;
+  if (!Array.isArray(ids)) {
+    return res.status(400).json({ error: 'An array of concept IDs is required' });
+  }
+
+  const prisma = getPrismaClient();
+  const result = await prisma.concept.updateMany({
+    where: { id: { in: ids } },
+    data: { status: 'APPROVED' }
+  });
+
+  res.json({ success: true, message: `Successfully approved ${result.count} concepts!`, count: result.count });
+}));
+
+// 4. Fetch all dependency links (edges) for a book workspace
+app.get('/api/tutor/edges', asyncHandler(async (req, res) => {
+  const { book_id } = req.query;
+  if (!book_id) {
+    return res.status(400).json({ error: 'Book ID is required' });
+  }
+
+  const resolvedBookId = await resolveBookId(book_id);
+  if (!resolvedBookId) {
+    return res.status(404).json({ error: 'Book workspace not found' });
+  }
+
+  const prisma = getPrismaClient();
+  const edges = await prisma.edge.findMany({
+    where: { bookId: resolvedBookId },
+    include: {
+      source: { select: { id: true, title: true } },
+      target: { select: { id: true, title: true } }
+    }
+  });
+
+  res.json({ success: true, edges });
+}));
+
+// 5. Create a custom relation between two concepts
+app.post('/api/tutor/edges/create', asyncHandler(async (req, res) => {
+  const { book_id, source_id, target_id, relation = 'PREREQUISITE' } = req.body;
+  if (!book_id || !source_id || !target_id) {
+    return res.status(400).json({ error: 'Book ID, Source ID, and Target ID are required' });
+  }
+
+  const resolvedBookId = await resolveBookId(book_id);
+  if (!resolvedBookId) {
+    return res.status(404).json({ error: 'Book workspace not found' });
+  }
+
+  const prisma = getPrismaClient();
+  
+  const edge = await prisma.edge.upsert({
+    where: {
+      bookId_sourceId_targetId_relation: {
+        bookId: resolvedBookId,
+        sourceId: source_id,
+        targetId: target_id,
+        relation
+      }
+    },
+    update: { status: 'APPROVED' },
+    create: {
+      bookId: resolvedBookId,
+      sourceId: source_id,
+      targetId: target_id,
+      relation,
+      status: 'APPROVED'
+    }
+  });
+
+  res.json({ success: true, message: 'Prerequisite edge linked successfully', edge });
+}));
+
+// 6. Delete a dependency edge
+app.post('/api/tutor/edges/delete', asyncHandler(async (req, res) => {
+  const { id } = req.body;
+  if (!id) {
+    return res.status(400).json({ error: 'Edge ID is required' });
+  }
+
+  const prisma = getPrismaClient();
+  await prisma.edge.delete({
+    where: { id }
+  });
+
+  res.json({ success: true, message: 'Prerequisite edge unlinked successfully' });
+}));
+
+// 7. Bulk publish all concepts & edges for a chapter
+app.post('/api/tutor/publish', asyncHandler(async (req, res) => {
+  const { book_id, chapter_num } = req.body;
+  if (!book_id || !chapter_num) {
+    return res.status(400).json({ error: 'Book ID and Chapter Number are required' });
+  }
+
+  const resolvedBookId = await resolveBookId(book_id);
+  if (!resolvedBookId) {
+    return res.status(404).json({ error: 'Book workspace not found' });
+  }
+
+  const prisma = getPrismaClient();
+  const chNum = parseInt(chapter_num, 10);
+
+  const conceptRes = await prisma.concept.updateMany({
+    where: { bookId: resolvedBookId, chapterNum: chNum },
+    data: { status: 'APPROVED' }
+  });
+
+  const concepts = await prisma.concept.findMany({
+    where: { bookId: resolvedBookId, chapterNum: chNum },
+    select: { id: true }
+  });
+  const conceptIds = concepts.map(c => c.id);
+
+  const edgeRes = await prisma.edge.updateMany({
+    where: {
+      bookId: resolvedBookId,
+      OR: [
+        { sourceId: { in: conceptIds } },
+        { targetId: { in: conceptIds } }
+      ]
+    },
+    data: { status: 'APPROVED' }
+  });
+
+  res.json({
+    success: true,
+    message: `Published chapter ${chNum} successfully!`,
+    conceptsCount: conceptRes.count,
+    edgesCount: edgeRes.count
+  });
+}));
+
+// 8. Class Dashboard & Concept Blindspots Analytics
+//    Aggregates mastery metrics across ALL students per concept to surface
+//    difficulty heatmaps and curriculum optimization suggestions.
+app.get('/api/tutor/class-analytics', asyncHandler(async (req, res) => {
+  const { book_id, chapter_num, struggle_threshold = 0.3 } = req.query;
+  if (!book_id) {
+    return res.status(400).json({ error: 'Book ID is required' });
+  }
+
+  const resolvedBookId = await resolveBookId(book_id);
+  if (!resolvedBookId) {
+    return res.status(404).json({ error: 'Book workspace not found' });
+  }
+
+  const prisma = getPrismaClient();
+  const threshold = parseFloat(struggle_threshold);
+
+  // 1. Fetch all APPROVED concepts for the book (optionally filtered by chapter)
+  const conceptWhere = { bookId: resolvedBookId, status: 'APPROVED' };
+  if (chapter_num) {
+    conceptWhere.chapterNum = parseInt(chapter_num, 10);
+  }
+
+  const concepts = await prisma.concept.findMany({
+    where: conceptWhere,
+    select: {
+      id: true,
+      title: true,
+      chapterNum: true,
+      type: true,
+      studentStates: {
+        select: {
+          userId: true,
+          mastery: true,
+          slipsCount: true,
+          guessesCount: true,
+          easeFactor: true,
+          repetition: true
+        }
+      }
+    },
+    orderBy: { createdAt: 'asc' }
+  });
+
+  // 2. Fetch all prerequisite edges for this book
+  const edges = await prisma.edge.findMany({
+    where: { bookId: resolvedBookId, status: 'APPROVED' },
+    select: {
+      sourceId: true,
+      targetId: true,
+      relation: true,
+      source: { select: { id: true, title: true, chapterNum: true } },
+      target: { select: { id: true, title: true, chapterNum: true } }
+    }
+  });
+
+  // Build a reverse-lookup: conceptId -> its prerequisite concept titles
+  const prerequisiteMap = {};
+  edges.forEach(e => {
+    if (!prerequisiteMap[e.targetId]) {
+      prerequisiteMap[e.targetId] = [];
+    }
+    prerequisiteMap[e.targetId].push({
+      id: e.sourceId,
+      title: e.source.title,
+      chapterNum: e.source.chapterNum
+    });
+  });
+
+  // 3. Compute per-concept aggregate metrics
+  const conceptMetrics = concepts.map(c => {
+    const states = c.studentStates;
+    const enrolledStudents = states.length;
+
+    if (enrolledStudents === 0) {
+      return {
+        id: c.id,
+        title: c.title,
+        chapterNum: c.chapterNum,
+        type: c.type,
+        enrolledStudents: 0,
+        avgMastery: 0,
+        totalSlips: 0,
+        totalGuesses: 0,
+        avgEaseFactor: 2.5,
+        strugglingPct: 0,
+        heatLevel: 'cold',
+        prerequisites: prerequisiteMap[c.id] || []
+      };
+    }
+
+    const sumMastery = states.reduce((acc, s) => acc + s.mastery, 0);
+    const sumSlips = states.reduce((acc, s) => acc + s.slipsCount, 0);
+    const sumGuesses = states.reduce((acc, s) => acc + s.guessesCount, 0);
+    const sumEase = states.reduce((acc, s) => acc + s.easeFactor, 0);
+    const strugglingStudents = states.filter(s => s.mastery < threshold).length;
+
+    const avgMastery = sumMastery / enrolledStudents;
+    const strugglingPct = strugglingStudents / enrolledStudents;
+
+    // Heatmap severity classification
+    let heatLevel = 'cold';  // Green: class doing well
+    if (avgMastery < 0.2 || strugglingPct >= 0.8) {
+      heatLevel = 'critical'; // Red: near-universal struggle
+    } else if (avgMastery < 0.4 || strugglingPct >= 0.5) {
+      heatLevel = 'hot';      // Orange: significant difficulty
+    } else if (avgMastery < 0.6 || strugglingPct >= 0.3) {
+      heatLevel = 'warm';     // Yellow: moderate concern
+    }
+
+    return {
+      id: c.id,
+      title: c.title,
+      chapterNum: c.chapterNum,
+      type: c.type,
+      enrolledStudents,
+      avgMastery: Number(avgMastery.toFixed(3)),
+      totalSlips: sumSlips,
+      totalGuesses: sumGuesses,
+      avgEaseFactor: Number((sumEase / enrolledStudents).toFixed(2)),
+      strugglingPct: Number(strugglingPct.toFixed(2)),
+      heatLevel,
+      prerequisites: prerequisiteMap[c.id] || []
+    };
+  });
+
+  // 4. Sort by severity: critical first, then hot, warm, cold
+  const heatOrder = { critical: 0, hot: 1, warm: 2, cold: 3 };
+  conceptMetrics.sort((a, b) => {
+    if (heatOrder[a.heatLevel] !== heatOrder[b.heatLevel]) {
+      return heatOrder[a.heatLevel] - heatOrder[b.heatLevel];
+    }
+    return a.avgMastery - b.avgMastery; // Within same tier, lowest mastery first
+  });
+
+  // 5. Generate curriculum optimization suggestions
+  const suggestions = [];
+  conceptMetrics.forEach(cm => {
+    if (cm.strugglingPct >= 0.8 && cm.enrolledStudents > 0) {
+      const prereqs = cm.prerequisites;
+      if (prereqs.length > 0) {
+        suggestions.push({
+          severity: 'critical',
+          conceptTitle: cm.title,
+          chapterNum: cm.chapterNum,
+          strugglingPct: cm.strugglingPct,
+          message: `${Math.round(cm.strugglingPct * 100)}% of students are struggling with "${cm.title}". Consider revisiting prerequisite${prereqs.length > 1 ? 's' : ''}: ${prereqs.map(p => `"${p.title}" (Ch ${p.chapterNum})`).join(', ')}.`
+        });
+      } else {
+        suggestions.push({
+          severity: 'critical',
+          conceptTitle: cm.title,
+          chapterNum: cm.chapterNum,
+          strugglingPct: cm.strugglingPct,
+          message: `${Math.round(cm.strugglingPct * 100)}% of students are struggling with "${cm.title}". This concept has no mapped prerequisites -- consider adding foundational links or dedicating extra lecture time.`
+        });
+      }
+    } else if (cm.strugglingPct >= 0.5 && cm.enrolledStudents > 0) {
+      suggestions.push({
+        severity: 'warning',
+        conceptTitle: cm.title,
+        chapterNum: cm.chapterNum,
+        strugglingPct: cm.strugglingPct,
+        message: `${Math.round(cm.strugglingPct * 100)}% of students have low mastery on "${cm.title}" (avg ${(cm.avgMastery * 100).toFixed(0)}%). Consider supplementary exercises or office-hour focus sessions.`
+      });
+    }
+
+    // Slip-rate alerts (high accidental incorrect recalls)
+    if (cm.totalSlips >= 5 && cm.enrolledStudents > 0) {
+      const avgSlips = (cm.totalSlips / cm.enrolledStudents).toFixed(1);
+      if (avgSlips >= 2) {
+        suggestions.push({
+          severity: 'slip-alert',
+          conceptTitle: cm.title,
+          chapterNum: cm.chapterNum,
+          avgSlipsPerStudent: Number(avgSlips),
+          message: `"${cm.title}" has an unusually high slip rate (avg ${avgSlips} slips/student). Students may be confusing this with similar concepts -- consider adding disambiguation flashcards.`
+        });
+      }
+    }
+  });
+
+  // 6. Compute chapter-level aggregates
+  const chapterAggregates = {};
+  conceptMetrics.forEach(cm => {
+    const ch = cm.chapterNum;
+    if (!chapterAggregates[ch]) {
+      chapterAggregates[ch] = {
+        chapterNum: ch,
+        totalConcepts: 0,
+        criticalConcepts: 0,
+        hotConcepts: 0,
+        warmConcepts: 0,
+        coldConcepts: 0,
+        avgMasterySum: 0,
+        totalSlips: 0,
+        totalEnrolled: 0
+      };
+    }
+    const agg = chapterAggregates[ch];
+    agg.totalConcepts += 1;
+    agg[cm.heatLevel + 'Concepts'] += 1;
+    agg.avgMasterySum += cm.avgMastery;
+    agg.totalSlips += cm.totalSlips;
+    agg.totalEnrolled = Math.max(agg.totalEnrolled, cm.enrolledStudents);
+  });
+
+  const chapterSummaries = Object.values(chapterAggregates).map(agg => ({
+    chapterNum: agg.chapterNum,
+    totalConcepts: agg.totalConcepts,
+    criticalConcepts: agg.criticalConcepts,
+    hotConcepts: agg.hotConcepts,
+    warmConcepts: agg.warmConcepts,
+    coldConcepts: agg.coldConcepts,
+    avgChapterMastery: agg.totalConcepts > 0 ? Number((agg.avgMasterySum / agg.totalConcepts).toFixed(3)) : 0,
+    totalSlips: agg.totalSlips,
+    enrolledStudents: agg.totalEnrolled
+  })).sort((a, b) => a.chapterNum - b.chapterNum);
+
+  res.json({
+    success: true,
+    bookId: resolvedBookId,
+    totalConcepts: conceptMetrics.length,
+    totalStudentsTracked: [...new Set(concepts.flatMap(c => c.studentStates.map(s => s.userId)))].length,
+    conceptHeatmap: conceptMetrics,
+    chapterSummaries,
+    curriculumSuggestions: suggestions
+  });
+}));
+
+// --- TUTOR ASSIGNMENTS & HOMEWORK ENDPOINTS ---
+
+// 1. Create a new assignment (Tutor)
+app.post('/api/tutor/assignments', asyncHandler(async (req, res) => {
+  const { title, bookId, conceptIds, dueDate } = req.body;
+  if (!title || !bookId || !Array.isArray(conceptIds) || conceptIds.length === 0) {
+    return res.status(400).json({ error: 'Title, Book ID, and a non-empty array of concept IDs are required.' });
+  }
+
+  const resolvedBookId = await resolveBookId(bookId);
+  if (!resolvedBookId) {
+    return res.status(404).json({ error: 'Book workspace not found.' });
+  }
+
+  const prisma = getPrismaClient();
+  const assignment = await prisma.assignment.create({
+    data: {
+      title,
+      bookId: resolvedBookId,
+      conceptIds: JSON.stringify(conceptIds),
+      dueDate: dueDate ? new Date(dueDate) : null
+    }
+  });
+
+  res.json({ success: true, message: 'Assignment created successfully!', assignment });
+}));
+
+// 2. Fetch all assignments for a book workspace (Tutor/Student)
+app.get('/api/tutor/assignments', asyncHandler(async (req, res) => {
+  const { book_id } = req.query;
+  if (!book_id) {
+    return res.status(400).json({ error: 'Book ID is required.' });
+  }
+
+  const resolvedBookId = await resolveBookId(book_id);
+  if (!resolvedBookId) {
+    return res.status(404).json({ error: 'Book workspace not found.' });
+  }
+
+  const prisma = getPrismaClient();
+  const assignments = await prisma.assignment.findMany({
+    where: { bookId: resolvedBookId },
+    include: {
+      submissions: {
+        select: {
+          id: true,
+          score: true,
+          status: true,
+          userId: true
+        }
+      }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+
+  res.json({ success: true, assignments });
+}));
+
+// 3. Fetch submissions/gradebook for a specific assignment (Tutor)
+app.get('/api/tutor/assignments/:id/gradebook', asyncHandler(async (req, res) => {
+  const assignmentId = req.params.id;
+
+  const prisma = getPrismaClient();
+  const assignment = await prisma.assignment.findUnique({
+    where: { id: assignmentId }
+  });
+
+  if (!assignment) {
+    return res.status(404).json({ error: 'Assignment not found.' });
+  }
+
+  const submissions = await prisma.assignmentSubmission.findMany({
+    where: { assignmentId },
+    include: {
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true
+        }
+      }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+
+  res.json({
+    success: true,
+    assignment: {
+      id: assignment.id,
+      title: assignment.title,
+      conceptIds: JSON.parse(assignment.conceptIds || '[]'),
+      dueDate: assignment.dueDate
+    },
+    submissions
+  });
+}));
+
+// 4. Fetch assignments for student list (Student)
+app.get('/api/student/assignments', asyncHandler(async (req, res) => {
+  const { book_id } = req.query;
+  const userId = req.ctx.userId;
+
+  if (!book_id) {
+    return res.status(400).json({ error: 'Book ID is required.' });
+  }
+
+  const resolvedBookId = await resolveBookId(book_id);
+  if (!resolvedBookId) {
+    return res.status(404).json({ error: 'Book workspace not found.' });
+  }
+
+  const prisma = getPrismaClient();
+  const assignments = await prisma.assignment.findMany({
+    where: { bookId: resolvedBookId },
+    orderBy: { createdAt: 'desc' }
+  });
+
+  const submissions = await prisma.assignmentSubmission.findMany({
+    where: {
+      userId,
+      assignmentId: { in: assignments.map(a => a.id) }
+    }
+  });
+
+  const submissionsMap = new Map(submissions.map(s => [s.assignmentId, s]));
+
+  const list = assignments.map(a => {
+    const submission = submissionsMap.get(a.id);
+    return {
+      id: a.id,
+      title: a.title,
+      dueDate: a.dueDate,
+      conceptIdsCount: JSON.parse(a.conceptIds || '[]').length,
+      status: submission ? submission.status : 'PENDING',
+      score: submission ? submission.score : null,
+      submissionId: submission ? submission.id : null,
+      gradeReport: submission && submission.gradeReport ? JSON.parse(submission.gradeReport) : null
+    };
+  });
+
+  res.json({ success: true, assignments: list });
+}));
+
+// 5. Fetch assignment details with concept card descriptions (Student)
+app.get('/api/student/assignments/:id', asyncHandler(async (req, res) => {
+  const assignmentId = req.params.id;
+
+  const prisma = getPrismaClient();
+  const assignment = await prisma.assignment.findUnique({
+    where: { id: assignmentId }
+  });
+
+  if (!assignment) {
+    return res.status(404).json({ error: 'Assignment not found.' });
+  }
+
+  const conceptIds = JSON.parse(assignment.conceptIds || '[]');
+  const concepts = await prisma.concept.findMany({
+    where: { id: { in: conceptIds } },
+    select: {
+      id: true,
+      title: true,
+      info: true,
+      aiExplanation: true
+    }
+  });
+
+  res.json({
+    success: true,
+    assignment: {
+      id: assignment.id,
+      title: assignment.title,
+      dueDate: assignment.dueDate,
+      concepts
+    }
+  });
+}));
+
+// 6. Submit responses for an assignment (Student)
+//    Loops over responses, calls evaluation coprocessor, compiles grade report, updates DB
+app.post('/api/student/assignments/:id/submit', asyncHandler(async (req, res) => {
+  const assignmentId = req.params.id;
+  const userId = req.ctx.userId;
+  const { responses = {} } = req.body;
+
+  const prisma = getPrismaClient();
+  const assignment = await prisma.assignment.findUnique({
+    where: { id: assignmentId }
+  });
+
+  if (!assignment) {
+    return res.status(404).json({ error: 'Assignment not found.' });
+  }
+
+  const conceptIds = JSON.parse(assignment.conceptIds || '[]');
+  const concepts = await prisma.concept.findMany({
+    where: { id: { in: conceptIds } }
+  });
+
+  const gradeReport = {};
+  let totalRatingSum = 0;
+  let gradedConceptsCount = 0;
+
+  for (const concept of concepts) {
+    const userAnswer = responses[concept.id] || '';
+    
+    // Call FastAPI Coprocessor for evaluation
+    let rating = 1;
+    let feedback = 'Failed to retrieve AI grading report.';
+
+    try {
+      const coprocessorRes = await fetch('http://127.0.0.1:8000/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          concept_title: concept.title,
+          reference_answer: concept.info,
+          user_answer: userAnswer
+        })
+      });
+
+      if (coprocessorRes.ok) {
+        const result = await coprocessorRes.json();
+        rating = result.rating || 1;
+        feedback = result.feedback || '';
+      }
+    } catch (err) {
+      console.error(`AI Evaluation failed for concept ${concept.title}:`, err.message);
+    }
+
+    gradeReport[concept.id] = {
+      conceptTitle: concept.title,
+      userAnswer,
+      referenceAnswer: concept.info,
+      rating,
+      feedback
+    };
+
+    totalRatingSum += rating;
+    gradedConceptsCount += 1;
+  }
+
+  // Calculate score scaled from 0 to 100 based on average rating (1-3 scale)
+  // Formula: ((avgRating - 1) / 2) * 100
+  let finalScore = 0.0;
+  if (gradedConceptsCount > 0) {
+    const avgRating = totalRatingSum / gradedConceptsCount;
+    finalScore = Number((((avgRating - 1) / 2) * 100).toFixed(1));
+  }
+
+  // Save the submission
+  const submission = await prisma.assignmentSubmission.upsert({
+    where: {
+      assignmentId_userId: {
+        assignmentId,
+        userId
+      }
+    },
+    update: {
+      responses: JSON.stringify(responses),
+      gradeReport: JSON.stringify(gradeReport),
+      score: finalScore,
+      status: 'GRADED'
+    },
+    create: {
+      assignmentId,
+      userId,
+      responses: JSON.stringify(responses),
+      gradeReport: JSON.stringify(gradeReport),
+      score: finalScore,
+      status: 'GRADED'
+    }
+  });
+
+  res.json({
+    success: true,
+    message: 'Assignment submitted and graded successfully!',
+    submission: {
+      id: submission.id,
+      score: submission.score,
+      status: submission.status,
+      gradeReport
+    }
+  });
+}));
+
 app.get('/api/notes', asyncHandler(async (req, res) => {
   const bookId = req.query.book_id || 'ross_probability_statistics';
+  const includePending = req.query.include_pending === 'true';
   const notesRows = await noteRepository.getAllNotes(req.ctx.userId, bookId);
-  const conceptsRows = await conceptRepository.getConceptsByBook(req.ctx.userId, bookId);
+  let conceptsRows = await conceptRepository.getConceptsByBook(req.ctx.userId, bookId);
+
+  if (!includePending) {
+    conceptsRows = conceptsRows.filter(c => c.status === 'APPROVED');
+  }
 
   // Group concepts by chapter
   const conceptsByChapter = {};
@@ -866,7 +1621,7 @@ Make sure to format all equations in LaTeX using $$ for block equations and $ fo
   let explanation = '';
   try {
     if (!aiClient) throw new Error('Gemini API client not initialized');
-    const model = aiClient.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    const model = aiClient.getGenerativeModel({ model: 'gemini-2.5-flash' });
     const result = await model.generateContent(prompt);
     explanation = result.response.text();
 
@@ -944,7 +1699,7 @@ Do not wrap the JSON in markdown code blocks or add any other text outside the J
   let cleanedText = '';
   try {
     if (!aiClient) throw new Error('Gemini API client not initialized');
-    const model = aiClient.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    const model = aiClient.getGenerativeModel({ model: 'gemini-2.5-flash' });
     const result = await model.generateContent(prompt);
     cleanedText = result.response.text().trim();
   } catch (err) {
@@ -1104,6 +1859,39 @@ app.post('/api/concepts/:id/evaluate', asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Concept card not found.' });
   }
 
+  // Retrieve prerequisites for GraphRAG
+  let prerequisites = [];
+  try {
+    const client = getPrismaClient();
+    const conceptUuid = toUUID(conceptId);
+    const prerequisiteEdges = await client.edge.findMany({
+      where: {
+        sourceId: conceptUuid,
+        relation: { in: ['depends_on', 'uses', 'belongs_to'] }
+      },
+      include: {
+        target: {
+          include: {
+            studentStates: {
+              where: { userId: req.ctx.userId }
+            }
+          }
+        }
+      }
+    });
+
+    prerequisites = prerequisiteEdges.map(edge => {
+      const targetConcept = edge.target;
+      const studentState = targetConcept.studentStates?.[0];
+      return {
+        title: targetConcept.title,
+        mastery: studentState ? studentState.mastery : -1.0
+      };
+    });
+  } catch (err) {
+    console.error(`⚠️ Failed to retrieve prerequisites for GraphRAG: ${err.message}`);
+  }
+
   // Direct user attempt to FastAPI Coprocessor Evaluator Agent
   const coprocessorRes = await fetch('http://127.0.0.1:8000/evaluate', {
     method: 'POST',
@@ -1111,7 +1899,8 @@ app.post('/api/concepts/:id/evaluate', asyncHandler(async (req, res) => {
     body: JSON.stringify({
       concept_title: concept.title,
       reference_answer: concept.info,
-      user_answer: userAnswer || ''
+      user_answer: userAnswer || '',
+      prerequisites: prerequisites
     })
   });
 
@@ -1187,8 +1976,25 @@ app.post('/api/concepts/:id/evaluate', asyncHandler(async (req, res) => {
     });
   }
 
+  // Persist the learner's actual recall attempt after successful evaluation.
+  // This keeps the answer available to history and coaching analytics.
+  try {
+    await studentQuestionRepository.logQuestion({
+      userId: req.ctx.userId,
+      bookId: concept.bookId || 'ross_probability_statistics',
+      chapterNum: concept.chapterNum || 1,
+      question: concept.title || 'Active recall card',
+      answer: userAnswer || '',
+      category: 'Active Recall',
+      complexity: Number(rating)
+    });
+  } catch (historyError) {
+    req.ctx.logger?.warn?.('Review mastery saved, but recall history could not be persisted:', historyError.message);
+  }
+
   res.json({
     success: true,
+    answerSaved: true,
     rating,
     feedback,
     interval,
@@ -1328,7 +2134,7 @@ Provide 2-3 short, highly actionable paragraphs of mentor-style narrative coachi
   try {
     if (states.length > 0 || questionStats.length > 0) {
       insight = await callAI(coachingPrompt, {
-        geminiModel: 'gemini-1.5-flash',
+        geminiModel: 'gemini-2.5-flash',
         maxTokens: 1024
       });
     }
@@ -1348,7 +2154,7 @@ Provide 2-3 short, highly actionable paragraphs of mentor-style narrative coachi
   });
 }));
 
-// Ingestion endpoint: receives raw textbook chapter text and sends to FastAPI Coprocessor (Decoupled)
+// Ingestion endpoint: receives raw textbook chapter text and sends to FastAPI Coprocessor (Decoupled, Async)
 app.post('/api/ai/ingest-chapter', asyncHandler(async (req, res) => {
   const { text, book_id, chapter_num } = req.body;
   if (!text || !book_id || !chapter_num) {
@@ -1365,64 +2171,129 @@ app.post('/api/ai/ingest-chapter', asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Book workspace not found.' });
   }
 
-  // 1. Invoke Python state graph to segment notes and generate edges
-  const coprocessorRes = await fetch('http://127.0.0.1:8000/ingest', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text,
-      book_id: resolvedBookId,
-      chapter_num: chNum
-    })
+  const taskId = crypto.randomUUID();
+  const userId = req.ctx.userId;
+  const logger = req.ctx.logger || console;
+
+  ingestTasks.set(taskId, {
+    status: 'processing',
+    progress: 10,
+    message: 'Starting chapter ingestion...',
+    timestamp: Date.now()
   });
 
-  if (!coprocessorRes.ok) {
-    const errorText = await coprocessorRes.text();
-    throw new Error(`Coprocessor error: ${errorText}`);
-  }
-
-  const result = await coprocessorRes.json();
-  
-  if (result.success) {
-    // 2. Persist the returned payload into PostgreSQL in Node.js
-    await knowledgeApplicationService.ingestChapterPayload(
-      req.ctx.userId,
-      resolvedBookId,
-      chNum,
-      result.payload
-    );
-
-    // 3. Dynamically index the new text chunks into the Coprocessor ChromaDB vector store
+  // Start background task
+  (async () => {
     try {
-      const indexRes = await fetch('http://127.0.0.1:8000/index', {
+      // 1. Invoke Python state graph to segment notes and generate edges
+      ingestTasks.set(taskId, {
+        status: 'processing',
+        progress: 30,
+        message: 'Segmenting chapter content via FastAPI Coprocessor...',
+        timestamp: Date.now()
+      });
+
+      const coprocessorRes = await fetch('http://127.0.0.1:8000/ingest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          chunks: result.payload.chunks.map(ch => ({
-            id: ch.id,
-            book_id: resolvedBookId,
-            chapter_num: chNum,
-            chunk_type: ch.chunk_type,
-            content: ch.content,
-            tags: ch.tags
-          }))
+          text,
+          book_id: resolvedBookId,
+          chapter_num: chNum
         })
       });
-      if (!indexRes.ok) {
-        const errorText = await indexRes.text();
-        req.ctx.logger.error('Failed to index chunks into ChromaDB:', errorText);
-      } else {
-        req.ctx.logger.log(`Indexed ${result.chunks_count} chunks into ChromaDB vector store.`);
-      }
-    } catch (indexErr) {
-      req.ctx.logger.error('ChromaDB indexing request failed:', indexErr.message);
-    }
 
-    res.json({ success: true, message: `Successfully ingested chapter ${chNum}!`, chunksCount: result.chunks_count });
-  } else {
-    res.status(500).json({ error: 'Ingestion failed.', details: result.errors });
-  }
+      if (!coprocessorRes.ok) {
+        const errorText = await coprocessorRes.text();
+        throw new Error(`Coprocessor error: ${errorText}`);
+      }
+
+      const result = await coprocessorRes.json();
+      
+      if (!result.success) {
+        throw new Error(`Coprocessor ingestion failed: ${result.errors?.join(', ') || 'Unknown error'}`);
+      }
+
+      // 2. Persist returned payload into PostgreSQL in Node.js
+      ingestTasks.set(taskId, {
+        status: 'processing',
+        progress: 60,
+        message: 'Persisting concepts and relationships to database...',
+        timestamp: Date.now()
+      });
+
+      await knowledgeApplicationService.ingestChapterPayload(
+        userId,
+        resolvedBookId,
+        chNum,
+        result.payload
+      );
+
+      // 3. Dynamically index the new text chunks into ChromaDB
+      ingestTasks.set(taskId, {
+        status: 'processing',
+        progress: 80,
+        message: 'Generating semantic vector embeddings and indexing...',
+        timestamp: Date.now()
+      });
+
+      try {
+        const indexRes = await fetch('http://127.0.0.1:8000/index', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chunks: result.payload.chunks.map(ch => ({
+              id: ch.id,
+              book_id: resolvedBookId,
+              chapter_num: chNum,
+              chunk_type: ch.chunk_type,
+              content: ch.content,
+              tags: ch.tags
+            }))
+          })
+        });
+        if (!indexRes.ok) {
+          const errorText = await indexRes.text();
+          logger.error('Failed to index chunks into ChromaDB:', errorText);
+        } else {
+          logger.log(`Indexed ${result.chunks_count} chunks into ChromaDB vector store.`);
+        }
+      } catch (indexErr) {
+        logger.error('ChromaDB indexing request failed:', indexErr.message);
+      }
+
+      // Done
+      ingestTasks.set(taskId, {
+        status: 'completed',
+        progress: 100,
+        message: `Successfully ingested chapter ${chNum}!`,
+        chunksCount: result.chunks_count,
+        timestamp: Date.now()
+      });
+
+    } catch (err) {
+      logger.error(`Error during background ingestion for task ${taskId}:`, err.message);
+      ingestTasks.set(taskId, {
+        status: 'failed',
+        progress: 100,
+        message: `Ingestion failed: ${err.message}`,
+        timestamp: Date.now()
+      });
+    }
+  })();
+
+  res.status(202).json({ success: true, taskId, status: 'processing', message: 'Chapter ingestion started in the background.' });
 }));
+
+// Polling endpoint for chapter ingestion status
+app.get('/api/ai/ingest-status/:taskId', (req, res) => {
+  const { taskId } = req.params;
+  const task = ingestTasks.get(taskId);
+  if (!task) {
+    return res.status(404).json({ error: 'Ingestion task not found.' });
+  }
+  res.json(task);
+});
 
 // Graph data fetching endpoint
 app.get('/api/graph/data', asyncHandler(async (req, res) => {
@@ -1488,7 +2359,7 @@ Respond ONLY with a valid JSON block containing:
 
   try {
     const rawClassify = await callAI(classificationPrompt, {
-      geminiModel: 'gemini-1.5-flash',
+      geminiModel: 'gemini-2.5-flash',
       maxTokens: 128
     });
     let cleaned = rawClassify.trim();

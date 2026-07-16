@@ -94,7 +94,8 @@ export class PrismaConceptRepository extends IConceptRepository {
           keywords: record.keywords,
           parentId: record.parentId,
           aiExplanation: record.aiExplanation,
-          type: record.type
+          type: record.type,
+          status: record.status
         },
         create: record
       });

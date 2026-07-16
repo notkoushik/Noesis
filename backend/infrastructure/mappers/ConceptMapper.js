@@ -38,7 +38,8 @@ export class ConceptMapper {
       parentId,
       aiExplanation: this.textCompressionService.decompress(concept.aiExplanation),
       type: concept.type,
-      chapterNum: concept.chapterNum
+      chapterNum: concept.chapterNum,
+      status: concept.status || 'PENDING'
     };
   }
 
@@ -55,7 +56,8 @@ export class ConceptMapper {
       keywords: typeof dto.keywords === 'string' ? dto.keywords : JSON.stringify(dto.keywords || []),
       parentId: parentUuid,
       aiExplanation: dto.aiExplanation ? this.textCompressionService.compress(dto.aiExplanation) : '',
-      type: dto.type || 'concept'
+      type: dto.type || 'concept',
+      status: dto.status || 'PENDING'
     };
   }
 }

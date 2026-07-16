@@ -7,6 +7,10 @@ generator client {
   provider = "prisma-client-js"
 }
 
+generator client_py {
+  provider = "prisma-client-py"
+}
+
 model User {
   id                  String                @id @default(uuid()) @db.Uuid
   email               String                @unique
@@ -20,6 +24,7 @@ model User {
   studentQuestions    StudentQuestion[]
   refreshTokens       RefreshToken[]
   usageLogs           UsageLog[]
+  submissions         AssignmentSubmission[]
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
 }
@@ -38,6 +43,7 @@ model Book {
   edges            Edge[]
   chunks           Chunk[]
   studentQuestions StudentQuestion[]
+  assignments      Assignment[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -88,6 +94,7 @@ model Concept {
   parentId      String?               @db.Uuid
   aiExplanation String                @default("")
   type          String                @default("concept")
+  status        String                @default("PENDING") // PENDING, APPROVED
   
   book          Book                  @relation(fields: [bookId], references: [id], onDelete: Cascade)
   parent        Concept?              @relation("ConceptParent", fields: [parentId], references: [id], onDelete: SetNull)
@@ -182,4 +189,32 @@ model RefreshToken {
   createdAt DateTime @default(now())
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Assignment {
+  id          String                 @id @default(uuid()) @db.Uuid
+  title       String
+  bookId      String                 @db.Uuid
+  conceptIds  String                 @default("[]") // JSON stringified array of concept UUIDs
+  dueDate     DateTime?
+  book        Book                   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  submissions AssignmentSubmission[]
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+}
+
+model AssignmentSubmission {
+  id           String     @id @default(uuid()) @db.Uuid
+  assignmentId String     @db.Uuid
+  userId       String     @db.Uuid
+  responses    String     @default("{}") // JSON string mapping conceptId -> userAnswer
+  gradeReport  String     @default("{}") // JSON string mapping conceptId -> { rating, feedback, conceptTitle }
+  score        Float      @default(0.0)  // Scaled 0-100 average grade
+  status       String     @default("SUBMITTED") // SUBMITTED, GRADED
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([assignmentId, userId])
 }

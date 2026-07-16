@@ -3,6 +3,9 @@ import sys
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+from dotenv import load_dotenv
+
+load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
 
 # Try loading langchain chroma for index endpoint
 try:
@@ -14,7 +17,7 @@ except ImportError:
 
 # Import our helper modules directly
 from ingest import run_state_graph
-from retrieve import search_vector_ids
+from retrieve import search_vector_ids, get_embeddings, get_embedding_device
 from evaluate import evaluate_attempt
 
 app = FastAPI(
@@ -39,6 +42,7 @@ class EvaluateRequest(BaseModel):
     concept_title: str
     reference_answer: str
     user_answer: str
+    prerequisites: Optional[List[Dict[str, Any]]] = None
 
 class IndexRequest(BaseModel):
     chunks: List[Dict[str, Any]]
@@ -70,7 +74,9 @@ async def index_chunks(req: IndexRequest):
     try:
         base_dir = os.path.dirname(os.path.abspath(__file__))
         persist_directory = os.path.join(base_dir, "chroma_db")
-        embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+        embeddings = get_embeddings()
+        if embeddings is None:
+            raise RuntimeError("Embedding dependencies are not available.")
         vector_store = Chroma(
             persist_directory=persist_directory,
             embedding_function=embeddings
@@ -94,7 +100,7 @@ async def index_chunks(req: IndexRequest):
 async def evaluate_recall(req: EvaluateRequest):
     """Grade semantic recall of a concept card using LLM-as-a-Judge pattern."""
     try:
-        result = evaluate_attempt(req.concept_title, req.reference_answer, req.user_answer)
+        result = evaluate_attempt(req.concept_title, req.reference_answer, req.user_answer, req.prerequisites)
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -102,7 +108,20 @@ async def evaluate_recall(req: EvaluateRequest):
 @app.get("/health")
 async def health_check():
     """Health check endpoint to ensure coprocessor is online."""
-    return {"status": "ok", "message": "FastAPI AI Coprocessor is running persistently."}
+    return {
+        "status": "ok",
+        "message": "FastAPI AI Coprocessor is running persistently.",
+        "llm_mode": os.environ.get("LLM_MODE", "cloud"),
+        "local_llm_model": os.environ.get("LOCAL_LLM_MODEL", "local-qwen"),
+        "embedding_model": os.environ.get(
+            "EMBEDDING_MODEL_NAME", "sentence-transformers/all-MiniLM-L6-v2"
+        ),
+        "embedding_device": get_embedding_device(),
+        "hf_authenticated": bool(os.environ.get("HF_TOKEN")),
+        "embedding_cache_ready": os.path.exists(
+            os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
+        )
+    }
 
 if __name__ == "__main__":
     import uvicorn

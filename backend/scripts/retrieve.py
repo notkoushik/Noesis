@@ -2,6 +2,7 @@ import os
 import sys
 import json
 import re
+from functools import lru_cache
 from typing import List, Dict, Any, Optional
 
 try:
@@ -16,6 +17,52 @@ try:
     HAS_CHROMA = True
 except ImportError:
     HAS_CHROMA = False
+
+EMBEDDING_MODEL_NAME = os.environ.get(
+    "EMBEDDING_MODEL_NAME", "sentence-transformers/all-MiniLM-L6-v2"
+)
+
+def get_embedding_device():
+    """Use CUDA when the installed PyTorch build supports it; otherwise CPU."""
+    requested = os.environ.get("EMBEDDING_DEVICE", "auto").lower()
+    if requested in {"cpu", "cuda"}:
+        return requested
+    try:
+        import torch
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except Exception:
+        return "cpu"
+
+@lru_cache(maxsize=1)
+def get_embeddings():
+    """Load the embedding model once per coprocessor process."""
+    if not HAS_CHROMA:
+        return None
+    model_kwargs = {}
+    hf_token = os.environ.get("HF_TOKEN")
+    if hf_token:
+        model_kwargs["token"] = hf_token
+    device = get_embedding_device()
+    model_kwargs["device"] = device
+    print(f"Loading embedding model once: {EMBEDDING_MODEL_NAME} on {device}", file=sys.stderr)
+    return HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL_NAME,
+        model_kwargs=model_kwargs
+    )
+
+@lru_cache(maxsize=1)
+def get_vector_store():
+    """Reuse the Chroma connection instead of reopening it for every query."""
+    if not HAS_CHROMA:
+        return None
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    persist_directory = os.path.join(base_dir, "chroma_db")
+    if not os.path.exists(persist_directory):
+        return None
+    return Chroma(
+        persist_directory=persist_directory,
+        embedding_function=get_embeddings()
+    )
 
 def tokenize(text: str) -> List[str]:
     """Tokenize text into lowercase words for keyword matching."""
@@ -62,11 +109,9 @@ def search_vector_ids(query_str: str, book_id: str, chapter_num: Optional[int] =
         return search_bm25_candidates(query_str, candidates or [])
 
     try:
-        embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
-        vector_store = Chroma(
-            persist_directory=persist_directory,
-            embedding_function=embeddings
-        )
+        vector_store = get_vector_store()
+        if vector_store is None:
+            return search_bm25_candidates(query_str, candidates or [])
 
         if chapter_num and chapter_num > 0:
             filter_dict = {

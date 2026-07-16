@@ -18,6 +18,8 @@ import GraphView from './components/GraphView';
 import BacklinkPanel from './components/BacklinkPanel';
 import SpacedRepetitionKanban from './components/SpacedRepetitionKanban';
 import ChaptersGrid from './components/ChaptersGrid';
+import TutorDashboard from './components/TutorDashboard';
+import StudentHomework from './components/StudentHomework';
 
 
 const generateConceptId = () => {
@@ -32,7 +34,7 @@ const TAG_COLORS = {
   orange:{bg:"var(--color-orange-highlight)",color:"var(--color-orange)"},
 };
 
-const API_BASE = 'http://localhost:5000/api';
+const API_BASE = '/api';
 
 function App() {
   const [chapters, setChapters] = useState([]);
@@ -853,7 +855,7 @@ function App() {
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-sm)', textAlign: 'left', color: 'var(--color-text)' }}>
               <thead>
-                <tr style={{ background: 'rgba(255,255,255,0.015)', borderBottom: '1px solid var(--color-divider)', color: 'var(--color-text-muted)', fontWeight: 600 }}>
+                <tr style={{ background: 'var(--color-surface-offset)', borderBottom: '1px solid var(--color-divider)', color: 'var(--color-text-muted)', fontWeight: 600 }}>
                   <th style={{ padding: '12px var(--space-4)', width: '22%' }}>Concept Card Name</th>
                   <th style={{ padding: '12px var(--space-4)', width: '8%' }}>Chapter</th>
                   <th style={{ padding: '12px var(--space-4)', width: '38%' }}>Context Prompt Preview</th>
@@ -900,7 +902,7 @@ function App() {
                         </td>
                         <td style={{ padding: '12px var(--space-4)' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <div style={{ width: '64px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '9999px', overflow: 'hidden' }}>
+                            <div style={{ width: '64px', height: '4px', background: 'var(--color-surface-offset-2)', borderRadius: '9999px', overflow: 'hidden' }}>
                               <div style={{ height: '100%', background: 'var(--color-primary)', width: `${Math.max(5, (c.mastery || 0) * 100)}%` }}></div>
                             </div>
                             <span style={{ fontSize: '10px', fontWeight: 600 }}>{Math.round((c.mastery || 0) * 100)}%</span>
@@ -1011,6 +1013,24 @@ function App() {
   };
 
   const renderTabContent = (tab, splitIdx) => {
+    if (tab.type === 'tutor-curriculum') {
+      return (
+        <TutorDashboard
+          activeBookId={activeBookId}
+          apiFetch={apiFetch}
+        />
+      );
+    }
+
+    if (tab.type === 'student-homework') {
+      return (
+        <StudentHomework
+          activeBookId={activeBookId}
+          apiFetch={apiFetch}
+        />
+      );
+    }
+
     if (tab.type === 'dashboard') {
       return renderDashboardView();
     }
@@ -1366,12 +1386,14 @@ function App() {
   const [aiExplainMode, setAiExplainMode] = useState('simple'); // 'simple' or 'rigorous'
   const [activeExplainConceptId, setActiveExplainConceptId] = useState(null);
 
-  // Textbook Auto-Ingestion states & functions
+  // Textbook Auto-Ingestion states
   const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
   const [ingestText, setIngestText] = useState('');
   const [ingestLoading, setIngestLoading] = useState(false);
   const [ingestError, setIngestError] = useState('');
   const [isConfirmOverwriteOpen, setIsConfirmOverwriteOpen] = useState(false);
+  const [ingestProgress, setIngestProgress] = useState(0);
+  const [ingestMessage, setIngestMessage] = useState('');
 
   const handleIngestChapterText = async () => {
     if (!ingestText.trim() || !activeChapterNum) return;
@@ -1387,6 +1409,8 @@ function App() {
     setIsConfirmOverwriteOpen(false);
     setIngestLoading(true);
     setIngestError('');
+    setIngestProgress(10);
+    setIngestMessage('Starting chapter ingestion...');
 
     try {
       const res = await apiFetch(`${API_BASE}/ai/ingest-chapter`, {
@@ -1400,18 +1424,51 @@ function App() {
       });
 
       if (res.ok) {
-        await fetchNotes();
-        setIsIngestModalOpen(false);
-        setIngestText('');
-        alert('Chapter text ingested successfully! Formulas, Concepts, and Problems have been parsed and loaded into the editor.');
+        const initData = await res.json();
+        const taskId = initData.taskId;
+        
+        // Poll status
+        const pollInterval = setInterval(async () => {
+          try {
+            const statusRes = await apiFetch(`${API_BASE}/ai/ingest-status/${taskId}`);
+            if (statusRes.ok) {
+              const statusData = await statusRes.json();
+              setIngestProgress(statusData.progress || 0);
+              setIngestMessage(statusData.message || '');
+              
+              if (statusData.status === 'completed') {
+                clearInterval(pollInterval);
+                await fetchNotes();
+                setIsIngestModalOpen(false);
+                setIngestText('');
+                setIngestProgress(0);
+                setIngestMessage('');
+                setIngestLoading(false);
+                alert(`Chapter text ingested successfully! Created ${statusData.chunksCount} concepts/formulas.`);
+              } else if (statusData.status === 'failed') {
+                clearInterval(pollInterval);
+                setIngestError(statusData.message || 'Ingestion failed.');
+                setIngestLoading(false);
+              }
+            } else {
+              clearInterval(pollInterval);
+              setIngestError('Failed to check ingestion progress.');
+              setIngestLoading(false);
+            }
+          } catch (pollErr) {
+            clearInterval(pollInterval);
+            setIngestError(`Polling connection lost: ${pollErr.message}`);
+            setIngestLoading(false);
+          }
+        }, 1500);
       } else {
         const data = await res.json();
-        setIngestError(data.error || 'Failed to ingest chapter text.');
+        setIngestError(data.error || 'Failed to start chapter ingestion.');
+        setIngestLoading(false);
       }
     } catch (err) {
       console.error(err);
       setIngestError('Failed to connect to the server.');
-    } finally {
       setIngestLoading(false);
     }
   };
@@ -1894,25 +1951,24 @@ function App() {
 
   // Review & Generated Flashcards Callbacks
   const handleReviewRecorded = (chNum, conceptId, reviewResult) => {
-    const chapterData = notesStore[chNum];
-    if (chapterData && chapterData.concepts) {
-      const updatedConcepts = chapterData.concepts.map(c => {
-        if (c.id === conceptId) {
-          return {
+    setNotesStore(prev => {
+      const chapterData = prev[chNum];
+      if (!chapterData?.concepts) return prev;
+      const updatedConcepts = chapterData.concepts.map(c => c.id === conceptId
+        ? {
             ...c,
             interval: reviewResult.interval,
             repetition: reviewResult.repetition,
             easeFactor: reviewResult.easeFactor,
-            nextReview: reviewResult.nextReview
-          };
-        }
-        return c;
-      });
-      setNotesStore({
-        ...notesStore,
-        [chNum]: { ...chapterData, concepts: updatedConcepts }
-      });
-    }
+            nextReview: reviewResult.nextReview,
+            mastery: reviewResult.mastery,
+            slipsCount: reviewResult.slipsCount,
+            guessesCount: reviewResult.guessesCount
+          }
+        : c
+      );
+      return { ...prev, [chNum]: { ...chapterData, concepts: updatedConcepts } };
+    });
   };
 
   const handleFlashcardsGenerated = (chNum, newCards) => {
@@ -2768,7 +2824,7 @@ function App() {
                     </thead>
                     <tbody>
                       {parsedChapters && parsedChapters.map((ch, idx) => (
-                        <tr key={idx} style={{ borderBottom: '1px solid var(--color-divider)', background: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)' }}>
+                        <tr key={idx} style={{ borderBottom: '1px solid var(--color-divider)', background: idx % 2 === 0 ? 'transparent' : 'var(--color-surface-offset)' }}>
                           <td style={{ padding: 'var(--space-2)', textAlign: 'center' }}>
                             <input 
                               type="number" 
@@ -3288,33 +3344,44 @@ function App() {
                 disabled={ingestLoading}
               />
 
-              <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-1)' }}>
-                <button
-                  onClick={() => { setIsIngestModalOpen(false); setIngestText(''); setIngestError(''); }}
-                  disabled={ingestLoading}
-                  style={{
-                    flex: 1,
-                    height: '38px',
-                    background: 'var(--color-surface-offset)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-md)',
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    color: 'var(--color-text)'
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleIngestChapterText}
-                  disabled={ingestLoading || !ingestText.trim()}
-                  className="btn-add-keyword"
-                  style={{ flex: 2, height: '38px', justifyContent: 'center', gap: '6px' }}
-                >
-                  {ingestLoading ? 'Running Self-Correcting Graph...' : 'Start Ingestion'}
-                </button>
-              </div>
+              {ingestLoading ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', width: '100%', marginTop: 'var(--space-2)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
+                    <span>{ingestMessage || 'Processing...'}</span>
+                    <span style={{ fontWeight: 700 }}>{ingestProgress}%</span>
+                  </div>
+                  <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
+                    <div style={{ width: `${ingestProgress}%`, height: '100%', background: 'var(--color-primary)', transition: 'width 0.4s cubic-bezier(0.16, 1, 0.3, 1)' }} />
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-1)', width: '100%' }}>
+                  <button
+                    onClick={() => { setIsIngestModalOpen(false); setIngestText(''); setIngestError(''); }}
+                    style={{
+                      flex: 1,
+                      height: '38px',
+                      background: 'var(--color-surface-offset)',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: 'var(--radius-md)',
+                      fontSize: 'var(--text-xs)',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      color: 'var(--color-text)'
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleIngestChapterText}
+                    disabled={!ingestText.trim()}
+                    className="btn-add-keyword"
+                    style={{ flex: 2, height: '38px', justifyContent: 'center', gap: '6px' }}
+                  >
+                    Start Ingestion
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -3477,6 +3544,8 @@ function App() {
               'analytics': 'Analytics',
               'coaching-reports': 'Reports',
               'chapters': 'Chapters',
+              'tutor-curriculum': 'Curriculum Builder',
+              'student-homework': 'Assigned Homework',
               'support': 'Help & Support'
             };
             const activeMenuLabel = activeTab ? activeTypeToLabel[activeTab.type] : '';
@@ -3486,6 +3555,8 @@ function App() {
               { label: 'AI Command', icon: Sparkles, action: () => handleOpenTab({ id: 'ai-command', title: 'AI Command Center', type: 'ai-command' }) },
               { label: 'Spaced Study', icon: Brain, action: () => handleOpenTab({ id: 'study', title: 'Study Active Recall', type: 'study' }) },
               { label: 'Projects', icon: BookOpen, action: () => handleOpenTab({ id: 'books', title: 'Books Library', type: 'books-library' }) },
+              { label: 'Curriculum Builder', icon: Palette, action: () => handleOpenTab({ id: 'tutor-curriculum', title: 'Curriculum Builder', type: 'tutor-curriculum' }) },
+              { label: 'Assigned Homework', icon: ClipboardList, action: () => handleOpenTab({ id: 'homework', title: 'Assigned Homework', type: 'student-homework' }) },
               { label: 'Tasks', icon: ClipboardList, action: () => handleOpenTab({ id: 'concepts', title: 'Concepts List', type: 'concepts-list' }) },
               { label: 'Kanban', icon: RotateCcw, action: () => handleOpenTab({ id: 'kanban', title: 'Kanban Board', type: 'kanban' }) },
               { label: 'Timeline', icon: Calendar, action: () => handleOpenTab({ id: 'timeline', title: 'Timeline', type: 'timeline' }) },
@@ -4451,6 +4522,9 @@ function StudentAnalytics({ activeBookId, apiFetch }) {
 
   useEffect(() => {
     fetchData();
+    const handleReviewRecorded = () => fetchData();
+    window.addEventListener('learning-review-recorded', handleReviewRecorded);
+    return () => window.removeEventListener('learning-review-recorded', handleReviewRecorded);
   }, [fetchData]);
 
   if (loading) {
@@ -4671,24 +4745,24 @@ function CoachingReports({ activeBookId, apiFetch }) {
         <h3 style={{ fontSize: '13px', fontWeight: 800, color: 'var(--color-primary)', margin: 0 }}>Cognitive Recall Details</h3>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
           <thead>
-            <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.08)', color: 'var(--color-text-muted)', textAlign: 'left' }}>
+            <tr style={{ borderBottom: '1px solid var(--color-border-strong)', color: 'var(--color-text-muted)', textAlign: 'left' }}>
               <th style={{ padding: '8px 0', fontWeight: 600 }}>Metric Domain</th>
               <th style={{ padding: '8px 0', fontWeight: 600 }}>Recorded Value</th>
               <th style={{ padding: '8px 0', fontWeight: 600 }}>Optimal Target</th>
             </tr>
           </thead>
           <tbody>
-            <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
+            <tr style={{ borderBottom: '1px solid var(--color-divider)' }}>
               <td style={{ padding: '10px 0' }}>Careless Slips Rate</td>
               <td style={{ padding: '10px 0', fontWeight: 700, color: 'var(--color-warning)' }}>{coaching?.stats?.totalSlips || 0}</td>
               <td style={{ padding: '10px 0', color: 'var(--color-text-faint)' }}>0 (Zero slips)</td>
             </tr>
-            <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
+            <tr style={{ borderBottom: '1px solid var(--color-divider)' }}>
               <td style={{ padding: '10px 0' }}>Lucky Guesses Detected</td>
               <td style={{ padding: '10px 0', fontWeight: 700, color: 'var(--color-primary)' }}>{coaching?.stats?.totalGuesses || 0}</td>
               <td style={{ padding: '10px 0', color: 'var(--color-text-faint)' }}>0 (True recall)</td>
             </tr>
-            <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
+            <tr style={{ borderBottom: '1px solid var(--color-divider)' }}>
               <td style={{ padding: '10px 0' }}>Graduation Velocity</td>
               <td style={{ padding: '10px 0', fontWeight: 700, color: 'var(--color-success)' }}>{(coaching?.stats?.masteryVelocity || 0).toFixed(2)} / wk</td>
               <td style={{ padding: '10px 0', color: 'var(--color-text-faint)' }}>&gt; 1.00 / wk</td>

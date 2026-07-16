@@ -27,6 +27,7 @@ class IngestionState(TypedDict):
     errors: List[str]
     retry_count: int
     success: bool
+    payload: Optional[Dict[str, Any]]
 
 # Simple model classes for structured parsing validation
 class ChunkModel(BaseModel):
@@ -75,6 +76,71 @@ class IngestionOutputModel(BaseModel):
         description="The list of conceptual dependencies / relationships between these chunks."
     )
 
+GEMINI_INGESTION_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "chunks": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {
+                        "type": "STRING",
+                        "description": "A stable lowercase unique string identifier for this concept node, e.g. 'bayes_theorem' or 'conditional_prob'. Use snake_case."
+                    },
+                    "chunk_type": {
+                        "type": "STRING",
+                        "enum": ["concept", "formula", "chapter", "problem", "definition", "theorem", "example"],
+                        "description": "The classification type of this study segment."
+                    },
+                    "content": {
+                        "type": "STRING",
+                        "description": "The actual text content. All mathematical equations or symbols must be enclosed in LaTeX tags ($ for inline, $$ for block formulas)."
+                    },
+                    "tags": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "STRING"
+                        },
+                        "description": "Relevant topic tags or keywords."
+                    },
+                    "title": {
+                        "type": "STRING",
+                        "description": "Descriptive, concise title of the chunk."
+                    }
+                },
+                "required": ["chunk_type", "content", "tags", "title"]
+            },
+            "description": "The list of parsed, structured textbook chunks (nodes)."
+        },
+        "edges": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "source_id": {
+                        "type": "STRING",
+                        "description": "The id or title of the source concept node (the child that has a dependency)."
+                    },
+                    "target_id": {
+                        "type": "STRING",
+                        "description": "The id or title of the target concept node (the parent/prerequisite concept)."
+                    },
+                    "relation": {
+                        "type": "STRING",
+                        "enum": ["depends_on", "belongs_to", "uses", "extends", "example_of", "similar_to", "opposite_of"],
+                        "description": "The relationship type between the nodes."
+                    }
+                },
+                "required": ["source_id", "target_id", "relation"]
+            },
+            "description": "The list of conceptual dependencies / relationships between these chunks."
+        }
+    },
+    "required": ["chunks", "edges"]
+}
+
+
 
 def call_gemini(prompt: str, response_schema: Any = None) -> str:
     """Helper to call Gemini API with error handling for rate limits."""
@@ -87,8 +153,8 @@ def call_gemini(prompt: str, response_schema: Any = None) -> str:
         
     genai.configure(api_key=api_key)
     
-    # We will use gemini-1.5-flash as the primary reasoning model
-    model_name = "gemini-1.5-flash"
+    # We will use gemini-2.5-flash as the primary reasoning model
+    model_name = "gemini-2.5-flash"
     
     generation_config = None
     if response_schema:
@@ -185,6 +251,138 @@ def local_regex_fallback(text: str, book_id: str, chapter_num: int) -> List[Dict
     return chunks
 
 
+def call_local_ollama_chunked(text: str, book_id: str, chapter_num: int) -> Dict[str, Any]:
+    """Helper to process text chunk-by-chunk using a local Ollama model to respect VRAM context limits."""
+    local_url = os.environ.get("LOCAL_LLM_URL", "http://localhost:11434/api/generate")
+    model_name = os.environ.get("LOCAL_LLM_MODEL", "qwen2.5:3b")
+    
+    # Split text into paragraphs
+    paragraphs = re.split(r'\n\s*\n', text)
+    text_blocks = []
+    current_block = []
+    current_len = 0
+    
+    for p in paragraphs:
+        p_len = len(p)
+        if current_len + p_len > 6000 and current_block:
+            text_blocks.append("\n\n".join(current_block))
+            current_block = [p]
+            current_len = p_len
+        else:
+            current_block.append(p)
+            current_len += p_len + 2
+            
+    if current_block:
+        text_blocks.append("\n\n".join(current_block))
+        
+    all_chunks = []
+    all_edges = []
+    
+    print(f"Divided chapter into {len(text_blocks)} blocks for local processing.", file=sys.stderr)
+    
+    for block_idx, block in enumerate(text_blocks):
+        print(f"Processing block {block_idx+1}/{len(text_blocks)} on local model {model_name}...", file=sys.stderr)
+        
+        prompt = f"""
+        Analyze the following textbook chapter text excerpt (Block {block_idx+1}).
+        Segment the excerpt into logical study chunks (nodes). Group related mathematical equations, definitions, or problems together.
+        
+        Classify each chunk into exactly one of these types:
+        - 'concept': Conceptual explanation, definition, analogy, or intuitive insight.
+        - 'formula': Mathematical equations, proof steps, or derivations.
+        - 'definition': Formal mathematical or logical definitions.
+        - 'theorem': Stated mathematical theorems.
+        - 'example': Solved practice problem demonstrating a concept.
+        - 'problem': Practice exercises.
+        - 'chapter': The chapter introduction or summaries.
+        
+        For each chunk:
+        - Assign a stable, unique snake_case 'id' (e.g. 'bayes_theorem', 'conditional_prob').
+        - Create a descriptive and brief 'title'.
+        - Ensure ALL mathematical equations are formatted properly using LaTeX ($ for inline, $$ for block formulas).
+        
+        Additionally, extract dependencies/relationships between these chunks. Allowed relations: 'depends_on', 'belongs_to', 'uses', 'extends', 'example_of', 'similar_to', 'opposite_of'.
+        
+        Text excerpt to segment:
+        ---
+        {block}
+        ---
+        
+        You MUST output response strictly as a JSON object matching this schema:
+        {{
+          "chunks": [
+            {{
+              "id": "conditional_prob",
+              "chunk_type": "definition",
+              "title": "Conditional Probability",
+              "content": "Conditional probability is...",
+              "tags": ["math_latX", "definition"]
+            }}
+          ],
+          "edges": [
+            {{
+              "source_id": "bayes_theorem",
+              "target_id": "conditional_prob",
+              "relation": "depends_on"
+            }}
+          ]
+        }}
+        """
+        
+        data = {
+            "model": model_name,
+            "prompt": prompt,
+            "format": "json",
+            "stream": False,
+            "options": {
+                "num_ctx": 4096,
+                "temperature": 0.1
+            }
+        }
+        
+        req = urllib.request.Request(
+            local_url, 
+            data=json.dumps(data).encode("utf-8"),
+            headers={"Content-Type": "application/json"}
+        )
+        
+        try:
+            with urllib.request.urlopen(req, timeout=120) as res:
+                response_data = json.loads(res.read().decode("utf-8"))
+                response_text = response_data.get("response", "").strip()
+                parsed = json.loads(response_text)
+                
+                chunks = parsed.get("chunks", [])
+                edges = parsed.get("edges", [])
+                
+                # Append a block-specific suffix to IDs to avoid collisions between blocks
+                for c in chunks:
+                    c_id = c.get("id")
+                    if c_id:
+                        c["id"] = f"{c_id}_b{block_idx}"
+                    else:
+                        c["id"] = f"card_b{block_idx}_{len(all_chunks)}"
+                        
+                for e in edges:
+                    src = e.get("source_id")
+                    tgt = e.get("target_id")
+                    if src:
+                        e["source_id"] = f"{src}_b{block_idx}"
+                    if tgt:
+                        e["target_id"] = f"{tgt}_b{block_idx}"
+                        
+                all_chunks.extend(chunks)
+                all_edges.extend(edges)
+        except Exception as block_err:
+            print(f"Failed to process block {block_idx+1} on local LLM: {block_err}", file=sys.stderr)
+            raise block_err
+            
+    return {
+        "chunks": all_chunks,
+        "edges": all_edges
+    }
+
+
 # ================= LangGraph Node Functions =================
 
 def preprocess_node(state: IngestionState) -> IngestionState:
@@ -207,6 +405,19 @@ def agentic_splitter_node(state: IngestionState) -> IngestionState:
     print(f"Node: agentic_splitter (Attempt {state['retry_count'] + 1})...", file=sys.stderr)
     text = state["raw_text"]
     ch_num = state["chapter_num"]
+    
+    # Check if local mode is enabled
+    mode = os.environ.get("LLM_MODE", "cloud").lower()
+    if mode == "local":
+        print("Using local LLM mode for ingestion...", file=sys.stderr)
+        try:
+            result = call_local_ollama_chunked(text, state["book_id"], ch_num)
+            state["chunks"] = result.get("chunks", [])
+            state["edges"] = result.get("edges", [])
+            print(f"Successfully split into {len(state['chunks'])} chunks using local Ollama.", file=sys.stderr)
+            return state
+        except Exception as err:
+            print(f"Local Ollama ingestion failed: {err}. Falling back to cloud...", file=sys.stderr)
     
     prompt = f"""
     Analyze the following textbook chapter text for Chapter {ch_num}.
@@ -267,7 +478,7 @@ def agentic_splitter_node(state: IngestionState) -> IngestionState:
     try:
         # Attempt primary API: Gemini
         print("Calling Gemini API...", file=sys.stderr)
-        response_text = call_gemini(prompt, response_schema=IngestionOutputModel)
+        response_text = call_gemini(prompt, response_schema=GEMINI_INGESTION_SCHEMA)
         parsed = json.loads(response_text)
         state["chunks"] = parsed.get("chunks", [])
         state["edges"] = parsed.get("edges", [])
@@ -362,7 +573,7 @@ def self_corrector_node(state: IngestionState) -> IngestionState:
     
     try:
         print("Calling Gemini API for self-correction...", file=sys.stderr)
-        response_text = call_gemini(prompt, response_schema=IngestionOutputModel)
+        response_text = call_gemini(prompt, response_schema=GEMINI_INGESTION_SCHEMA)
         parsed = json.loads(response_text)
         state["chunks"] = parsed.get("chunks", [])
         state["edges"] = parsed.get("edges", [])
@@ -578,7 +789,8 @@ def run_state_graph(text: str, book_id: str, chapter_num: int, thread_id: Option
         "chunks": [],
         "errors": [],
         "retry_count": 0,
-        "success": False
+        "success": False,
+        "payload": {}
     }
     
     try:

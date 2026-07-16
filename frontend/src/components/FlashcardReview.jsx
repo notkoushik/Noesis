@@ -110,7 +110,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
     setEvaluating(true);
     setErrorMsg('');
     try {
-      const res = await fetch(`http://localhost:5000/api/concepts/${activeCard.id}/evaluate`, {
+      const res = await fetch(`/api/concepts/${activeCard.id}/evaluate`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json'
@@ -131,8 +131,19 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
           repetition: data.repetition,
           easeFactor: data.easeFactor,
           nextReview: data.nextReview,
-          mastery: data.mastery
+          mastery: data.mastery,
+          slipsCount: data.slipsCount,
+          guessesCount: data.guessesCount
         });
+
+        window.dispatchEvent(new CustomEvent('learning-review-recorded', {
+          detail: {
+            conceptId: activeCard.id,
+            chapterNum: activeCard.chapterNum,
+            mastery: data.mastery,
+            rating: data.rating
+          }
+        }));
         
         setIsFlipped(true);
       } else {
@@ -167,7 +178,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
     setLoadingAI(true);
     setErrorMsg('');
     try {
-      const res = await fetch('http://localhost:5000/api/ai/generate-flashcards', {
+      const res = await fetch('/api/ai/generate-flashcards', {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json'

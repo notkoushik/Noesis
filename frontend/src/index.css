@@ -2706,11 +2706,11 @@ a, button, [role="button"], input, textarea, select {
    CANVAS SYSTEM & CUSTOM NODE SURFACES
    ============================================================ */
 .canvas-card-node {
-  background: var(--color-surface) !important;
-  border: 1px solid var(--color-border) !important;
+  background: var(--node-bg, var(--color-surface)) !important;
+  border: 1px solid var(--node-border-color, var(--color-border)) !important;
   border-radius: var(--radius-lg) !important;
   padding: var(--space-3) !important;
-  box-shadow: var(--shadow-md) !important;
+  box-shadow: var(--shadow-md), 0 4px 20px -4px var(--node-shadow-color, transparent) !important;
   color: var(--color-text) !important;
   font-family: var(--font-body) !important;
   display: flex !important;
@@ -2732,6 +2732,8 @@ a, button, [role="button"], input, textarea, select {
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
+  width: 100% !important;
+  min-width: 0 !important;
   border-bottom: 1px solid var(--color-divider) !important;
   padding-bottom: var(--space-2) !important;
   margin-bottom: var(--space-1) !important;
@@ -2741,6 +2743,8 @@ a, button, [role="button"], input, textarea, select {
   font-weight: 800 !important;
   text-transform: uppercase !important;
   letter-spacing: 0.05em !important;
+  line-height: 1.25 !important;
+  text-align: left !important;
 }
 .canvas-node-title-input {
   background: transparent !important;
@@ -2819,9 +2823,7 @@ a, button, [role="button"], input, textarea, select {
 
 /* Group nodes */
 .canvas-group-node {
-  border: 2.5px dashed var(--color-border-strong) !important;
   border-radius: var(--radius-xl) !important;
-  background: rgba(167, 139, 250, 0.015) !important;
   position: relative !important;
   height: 100% !important;
   width: 100% !important;
@@ -2882,8 +2884,7 @@ a, button, [role="button"], input, textarea, select {
   box-shadow: var(--shadow-md) !important;
   backdrop-filter: blur(12px) !important;
   -webkit-backdrop-filter: blur(12px) !important;
-  margin-top: 12px !important;
-  margin-right: 12px !important;
+  margin-bottom: 20px !important;
 }
 .canvas-panel-btn {
   display: flex !important;
@@ -2925,41 +2926,43 @@ a, button, [role="button"], input, textarea, select {
 
 /* Edge add button in the center of connection line */
 .canvas-edge-add-btn {
-  width: 20px;
-  height: 20px;
+  width: 18px !important;
+  height: 18px !important;
   border-radius: 50% !important;
-  background: var(--color-primary) !important;
-  color: white !important;
-  border: 1px solid var(--color-border-strong) !important;
+  background: rgba(169, 145, 255, 0.96) !important;
+  color: #fff !important;
+  border: 1px solid rgba(255, 255, 255, 0.82) !important;
   cursor: pointer !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  font-weight: bold !important;
-  font-size: 14px !important;
-  box-shadow: var(--shadow-sm) !important;
-  transition: transform var(--transition-fast), background var(--transition-fast) !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  line-height: 16px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+  transition: transform var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast) !important;
   line-height: 1 !important;
   padding: 0 !important;
 }
 .canvas-edge-add-btn:hover {
-  transform: scale(1.2) !important;
+  transform: scale(1.12) !important;
   background: var(--color-primary-hover) !important;
+  box-shadow: 0 3px 12px rgba(169, 145, 255, 0.42) !important;
 }
 
 /* Edge dropdown insertion menu */
 .canvas-edge-menu {
   display: flex !important;
   flex-direction: column !important;
-  gap: 3px !important;
+  gap: 2px !important;
   background: var(--color-surface-2) !important;
   border: 1px solid var(--color-border-strong) !important;
-  padding: 4px !important;
+  padding: 5px !important;
   border-radius: var(--radius-md) !important;
   box-shadow: var(--shadow-md) !important;
   backdrop-filter: blur(12px) !important;
   -webkit-backdrop-filter: blur(12px) !important;
-  min-width: 100px !important;
+  min-width: 132px !important;
 }
 .canvas-edge-menu button {
   background: transparent !important;
@@ -2967,16 +2970,21 @@ a, button, [role="button"], input, textarea, select {
   color: var(--color-text) !important;
   font-size: 10px !important;
   font-weight: 700 !important;
-  padding: 4px var(--space-2) !important;
+  min-height: 25px !important;
+  padding: 5px 8px !important;
   text-align: left !important;
+  white-space: nowrap !important;
   cursor: pointer !important;
   border-radius: var(--radius-sm) !important;
   transition: all var(--transition-fast) !important;
 }
 .canvas-edge-menu button:hover {
-  background: var(--color-primary) !important;
+  background: rgba(169, 145, 255, 0.18) !important;
   color: white !important;
 }
+.canvas-edge-menu button:nth-child(1)::first-letter { color: #c4b5fd; }
+.canvas-edge-menu button:nth-child(2)::first-letter { color: #86efac; }
+.canvas-edge-menu button:nth-child(3)::first-letter { color: #fdba74; }
 .canvas-edge-menu button.close {
   color: var(--color-text-faint) !important;
   border-top: 1px solid var(--color-divider) !important;
@@ -2988,20 +2996,29 @@ a, button, [role="button"], input, textarea, select {
   background: rgba(239, 68, 68, 0.12) !important;
   color: var(--color-error) !important;
 }
+.canvas-edge-menu button.delete {
+  color: #f87171 !important;
+}
+.canvas-edge-menu button.delete:hover {
+  background: rgba(239, 68, 68, 0.16) !important;
+  color: #ef4444 !important;
+}
 
 /* Custom Shape: Circle node */
 .canvas-card-node.shape-circle {
   border-radius: 50% !important;
-  width: 140px !important;
-  height: 140px !important;
-  min-width: 140px !important;
-  min-height: 140px !important;
+  width: 160px !important;
+  height: 160px !important;
+  min-width: 160px !important;
+  min-height: 160px !important;
   aspect-ratio: 1 !important;
   justify-content: center !important;
   align-items: center !important;
   text-align: center !important;
-  overflow: hidden !important;
-  padding: var(--space-3) !important;
+  overflow: visible !important;
+  padding: 20px !important;
+  border: 2px solid var(--color-border-strong) !important;
+  box-shadow: 0 0 0 2px rgba(255,255,255,0.12), var(--shadow-lg) !important;
 }
 .canvas-card-node.shape-circle .canvas-node-header {
   border-bottom: none !important;
@@ -3012,9 +3029,17 @@ a, button, [role="button"], input, textarea, select {
   left: 0 !important;
   right: 0 !important;
   justify-content: center !important;
+  width: 100% !important;
+}
+.canvas-card-node.shape-circle .canvas-node-actions,
+.canvas-card-node.shape-rhombus .canvas-node-actions {
+  position: absolute !important;
+  right: 18px !important;
+  top: 18px !important;
 }
 .canvas-card-node.shape-circle .canvas-node-title {
   font-size: 8px !important;
+  white-space: nowrap !important;
 }
 .canvas-card-node.shape-circle .canvas-node-content {
   display: flex !important;
@@ -3024,6 +3049,18 @@ a, button, [role="button"], input, textarea, select {
   max-height: 70px !important;
   width: 85% !important;
   margin-top: 10px !important;
+  text-align: center !important;
+  overflow: hidden !important;
+}
+.canvas-card-node.shape-circle .canvas-node-content > div,
+.canvas-card-node.shape-rhombus .canvas-node-content > div {
+  width: 100% !important;
+  text-align: center !important;
+  overflow: hidden !important;
+}
+.canvas-card-node.shape-circle .canvas-node-content p,
+.canvas-card-node.shape-rhombus .canvas-node-content p {
+  margin: 3px 0 !important;
 }
 
 /* Custom Shape: Rhombus (Kite/Diamond) node */
@@ -3032,57 +3069,162 @@ a, button, [role="button"], input, textarea, select {
   height: 150px !important;
   min-width: 150px !important;
   min-height: 150px !important;
-  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%) !important;
-  justify-content: center !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  position: relative !important;
+  display: flex !important;
   align-items: center !important;
-  text-align: center !important;
-  padding: 24px !important;
+  justify-content: center !important;
+  overflow: visible !important;
+  clip-path: none !important;
 }
+
+/* Rotated background card */
+.canvas-card-node.shape-rhombus::before {
+  content: "" !important;
+  position: absolute !important;
+  top: 14.65% !important;
+  left: 14.65% !important;
+  width: 70.7% !important;
+  height: 70.7% !important;
+  transform: rotate(45deg) !important;
+  background: var(--node-bg, var(--color-surface)) !important;
+  border: 1.5px solid var(--node-border-color, var(--color-border)) !important;
+  border-radius: 8px !important;
+  box-shadow: var(--shadow-md), 0 4px 20px -4px var(--node-shadow-color, transparent) !important;
+  z-index: 1 !important;
+  transition: all var(--transition-fast) !important;
+}
+
+/* Hover effect on rotated background card */
+.canvas-card-node.shape-rhombus:hover::before {
+  border-color: var(--color-border-strong) !important;
+  box-shadow: var(--shadow-lg), 0 0 15px var(--node-shadow-color, rgba(255, 255, 255, 0.1)) !important;
+}
+
+/* Ensure handles are on top and visible */
+.canvas-card-node.shape-rhombus .react-flow__handle {
+  z-index: 10 !important;
+}
+
+/* Content container must be styled horizontally, centered and on top */
+.canvas-card-node.shape-rhombus .canvas-node-content {
+  position: relative !important;
+  z-index: 2 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
+  width: 100px !important;
+  height: 100px !important;
+  font-size: 11px !important;
+  overflow: hidden !important;
+  color: var(--color-text) !important;
+  margin: 0 !important;
+  padding: 8px !important;
+}
+
+/* Header adjustments for rhombus */
 .canvas-card-node.shape-rhombus .canvas-node-header {
   border-bottom: none !important;
   padding-bottom: 0 !important;
   margin-bottom: 0 !important;
   position: absolute !important;
-  top: 24px !important;
+  top: 20px !important;
   left: 0 !important;
   right: 0 !important;
   justify-content: center !important;
+  z-index: 10 !important;
 }
+
 .canvas-card-node.shape-rhombus .canvas-node-title {
   font-size: 8px !important;
 }
-.canvas-card-node.shape-rhombus .canvas-node-content {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  font-size: 11px !important;
-  max-height: 70px !important;
-  width: 80% !important;
-  margin-top: 10px !important;
+
+.canvas-card-node.shape-rhombus .canvas-node-content p {
+  margin: 3px 0 !important;
 }
 
 /* Edge Line SVG styling rules */
-.react-flow__edge-path {
-  stroke: #a991ff !important;
-  stroke-width: 2.2px !important;
-  stroke-opacity: 0.70 !important;
+.canvas-connection-overlay {
+  position: absolute !important;
+  inset: 0 !important;
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  overflow: visible !important;
+  pointer-events: none !important;
+  z-index: 1 !important;
+}
+.canvas-connection-path {
   fill: none !important;
+  stroke: var(--color-text-faint, #ffffff) !important;
+  stroke-width: 1.8px !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+  opacity: 1 !important;
+  vector-effect: non-scaling-stroke !important;
+}
+.react-flow__edge-path.canvas-edge-hit-area {
+  stroke: transparent !important;
+  opacity: 0 !important;
+}
+.react-flow__edges {
+  z-index: 1 !important;
+  overflow: visible !important;
+}
+.react-flow__edge {
+  z-index: 1 !important;
+  overflow: visible !important;
+}
+.react-flow__edge-path {
+  stroke: var(--color-text-faint, #ffffff) !important;
+  stroke-width: 3px !important;
+  stroke-opacity: 1 !important;
+  fill: none !important;
+  display: block !important;
+  visibility: visible !important;
+  vector-effect: non-scaling-stroke !important;
+}
+.react-flow__edge path {
+  display: block !important;
+  visibility: visible !important;
+}
+.react-flow__edges marker path {
+  fill: var(--color-text-faint, #ffffff) !important;
+  stroke: var(--color-text-faint, #ffffff) !important;
+  opacity: 1 !important;
 }
 .react-flow__edge.selected .react-flow__edge-path,
 .react-flow__edge:hover .react-flow__edge-path {
-  stroke: #c7b9ff !important;
-  stroke-opacity: 0.95 !important;
-  stroke-width: 2.5px !important;
+  stroke: var(--color-primary, #a991ff) !important;
+  stroke-opacity: 1 !important;
+  stroke-width: 3.5px !important;
 }
 
 /* Edge Arrowhead marker styling rules */
 .react-flow__arrowhead path {
-  fill: #a991ff !important;
-  opacity: 0.75 !important;
+  fill: var(--color-text-faint, #ffffff) !important;
+  opacity: 1 !important;
 }
 .react-flow__edge.selected .react-flow__arrowhead path,
 .react-flow__edge:hover .react-flow__arrowhead path {
-  fill: #c7b9ff !important;
-  opacity: 0.95 !important;
+  fill: var(--color-primary, #a991ff) !important;
+  opacity: 1 !important;
 }
 
+/* Dragging Connection Line styles */
+.react-flow__connectionline {
+  z-index: 100000 !important;
+  pointer-events: none !important;
+}
+.react-flow__connection-path {
+  stroke: var(--color-primary, #7c3aed) !important;
+  stroke-width: 2.5px !important;
+  stroke-dasharray: 6 !important;
+  opacity: 1 !important;
+}

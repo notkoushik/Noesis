@@ -75,7 +75,7 @@ def benchmark():
         genai.configure(api_key=api_key)
         gemini_start = time.time()
         try:
-            model = genai.GenerativeModel("gemini-1.5-flash")
+            model = genai.GenerativeModel("gemini-2.5-flash")
             response = model.generate_content(prompt, generation_config={"response_mime_type": "application/json"})
             gemini_duration = time.time() - gemini_start
             print(f"   --> Success!")
