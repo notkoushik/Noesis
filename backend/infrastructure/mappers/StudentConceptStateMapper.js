@@ -10,7 +10,9 @@ export class StudentConceptStateMapper {
       easeFactor: dbRecord.easeFactor,
       nextReview: Number(dbRecord.nextReview),
       drawing: dbRecord.drawing || '',
-      mastery: dbRecord.mastery || 0.0
+      mastery: dbRecord.mastery || 0.0,
+      slipsCount: dbRecord.slipsCount || 0,
+      guessesCount: dbRecord.guessesCount || 0
     };
   }
 
@@ -25,7 +27,9 @@ export class StudentConceptStateMapper {
       easeFactor: dto.easeFactor !== undefined ? dto.easeFactor : 2.5,
       nextReview: BigInt(dto.nextReview || 0),
       drawing: dto.drawing || '',
-      mastery: dto.mastery || 0.0
+      mastery: dto.mastery || 0.0,
+      slipsCount: dto.slipsCount || 0,
+      guessesCount: dto.guessesCount || 0
     };
   }
 }

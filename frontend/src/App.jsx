@@ -4496,14 +4496,16 @@ function ConceptItem({
 function StudentAnalytics({ activeBookId, apiFetch }) {
   const [analytics, setAnalytics] = useState(null);
   const [coaching, setCoaching] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [resAnal, resCoach] = await Promise.all([
+      const [resAnal, resCoach, resProfile] = await Promise.all([
         apiFetch(`${API_BASE}/student/analytics?book_id=${activeBookId}`),
-        apiFetch(`${API_BASE}/student/coaching-insight?book_id=${activeBookId}`)
+        apiFetch(`${API_BASE}/student/coaching-insight?book_id=${activeBookId}`),
+        apiFetch(`${API_BASE}/student/profile?book_id=${activeBookId}`)
       ]);
       if (resAnal.ok) {
         const data = await resAnal.json();
@@ -4513,6 +4515,7 @@ function StudentAnalytics({ activeBookId, apiFetch }) {
         const data = await resCoach.json();
         setCoaching(data);
       }
+      if (resProfile.ok) setProfile(await resProfile.json());
     } catch (err) {
       console.error("Failed to load analytics / coaching insights:", err);
     } finally {
@@ -4548,6 +4551,26 @@ function StudentAnalytics({ activeBookId, apiFetch }) {
       <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 800, marginBottom: 'var(--space-4)', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
         <ClipboardList size={22} /> Student Learning Analytics & Coaching Hub
       </h2>
+
+      {profile && (
+        <div className="glass-effect" style={{ padding: 'var(--space-5)', borderRadius: 'var(--radius-xl)', border: '1px solid rgba(139, 92, 246, 0.2)', marginBottom: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '14px', color: 'var(--color-primary)' }}>Student Intelligence Profile</h3>
+              <span style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>Evidence-based learning readiness, strengths, gaps, and study patterns</span>
+            </div>
+            <span style={{ fontSize: '10px', color: 'var(--color-text-muted)' }}>Updated {new Date(profile.lastCompiledAt).toLocaleString()}</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
+            <div><small style={{ color: 'var(--color-text-muted)' }}>Learning level</small><div style={{ fontWeight: 700 }}>{profile.cognitiveMetrics?.learningLevel || 'Building profile'}</div></div>
+            <div><small style={{ color: 'var(--color-text-muted)' }}>Question complexity</small><div style={{ fontWeight: 700 }}>{profile.cognitiveMetrics?.bloomLevel ?? '—'} / 6.0</div></div>
+            <div><small style={{ color: 'var(--color-text-muted)' }}>Active study days</small><div style={{ fontWeight: 700 }}>{profile.learningPatterns?.studyDaysLastWeek ?? 0} this week</div></div>
+          </div>
+          <div style={{ fontSize: '12px', lineHeight: 1.55, maxHeight: '310px', overflowY: 'auto', paddingTop: '8px', borderTop: '1px solid var(--color-border)' }}>
+            <MathMarkdown text={profile.profileMarkdown} />
+          </div>
+        </div>
+      )}
 
       {/* AI Coaching Insight Narrative Box */}
       <div className="glass-effect" style={{

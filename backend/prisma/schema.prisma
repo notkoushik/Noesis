@@ -12,26 +12,28 @@ generator client_py {
 }
 
 model User {
-  id                  String                @id @default(uuid()) @db.Uuid
-  email               String                @unique
-  name                String?
-  passwordHash        String                @default("")
-  masteryVelocity     Float                 @default(0.0)
-  learningStyleTag    String                @default("general")
-  books               Book[]
-  notes               Note[]
+  id                   String                 @id @default(uuid()) @db.Uuid
+  email                String                 @unique
+  name                 String?
+  passwordHash         String                 @default("")
+  masteryVelocity      Float                  @default(0.0)
+  learningStyleTag     String                 @default("general")
+  books                Book[]
+  notes                Note[]
   studentConceptStates StudentConceptState[]
-  studentQuestions    StudentQuestion[]
-  refreshTokens       RefreshToken[]
-  usageLogs           UsageLog[]
-  submissions         AssignmentSubmission[]
-  createdAt           DateTime              @default(now())
-  updatedAt           DateTime              @updatedAt
+  studentQuestions     StudentQuestion[]
+  refreshTokens        RefreshToken[]
+  usageLogs            UsageLog[]
+  submissions          AssignmentSubmission[]
+  studentProfiles      StudentProfile[]
+  activityEvents       ActivityEvent[]
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
 }
 
 model Book {
   id               String            @id @default(uuid()) @db.Uuid
-  slug             String            // e.g. "ross_probability_statistics" or "atomic_habits"
+  slug             String // e.g. "ross_probability_statistics" or "atomic_habits"
   title            String
   author           String            @default("")
   domain           String            @default("general")
@@ -44,6 +46,7 @@ model Book {
   chunks           Chunk[]
   studentQuestions StudentQuestion[]
   assignments      Assignment[]
+  studentProfiles  StudentProfile[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -51,51 +54,51 @@ model Book {
 }
 
 model Chapter {
-  id        String     @id @default(uuid()) @db.Uuid
-  bookId    String     @db.Uuid
+  id        String   @id @default(uuid()) @db.Uuid
+  bookId    String   @db.Uuid
   num       Int
   title     String
   color     String
   desc      String
-  topics    String     // JSON-serialized array
+  topics    String // JSON-serialized array
   pages     String
-  book      Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([bookId, num])
 }
 
 model Note {
-  id         String     @id @default(uuid()) @db.Uuid
-  userId     String     @db.Uuid
-  bookId     String     @db.Uuid
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  bookId     String   @db.Uuid
   chapterNum Int
-  formulas   String     @default("")
-  insights   String     @default("")
-  problems   String     @default("")
-  drawing    String     @default("")
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  book       Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  formulas   String   @default("")
+  insights   String   @default("")
+  problems   String   @default("")
+  drawing    String   @default("")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   @@unique([userId, bookId, chapterNum])
 }
 
 model Concept {
-  id            String                @id @default(uuid()) @db.Uuid
-  sqliteId      String?               @unique // To map references from old sqlite notes
-  bookId        String                @db.Uuid
+  id            String  @id @default(uuid()) @db.Uuid
+  sqliteId      String? @unique // To map references from old sqlite notes
+  bookId        String  @db.Uuid
   chapterNum    Int
-  title         String                @default("")
-  info          String                @default("")
-  keywords      String                @default("[]")
-  parentId      String?               @db.Uuid
-  aiExplanation String                @default("")
-  type          String                @default("concept")
-  status        String                @default("PENDING") // PENDING, APPROVED
-  
+  title         String  @default("")
+  info          String  @default("")
+  keywords      String  @default("[]")
+  parentId      String? @db.Uuid
+  aiExplanation String  @default("")
+  type          String  @default("concept")
+  status        String  @default("PENDING") // PENDING, APPROVED
+
   book          Book                  @relation(fields: [bookId], references: [id], onDelete: Cascade)
   parent        Concept?              @relation("ConceptParent", fields: [parentId], references: [id], onDelete: SetNull)
   children      Concept[]             @relation("ConceptParent")
@@ -137,30 +140,69 @@ model Chunk {
 }
 
 model UsageLog {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String?  @db.Uuid
+  id        String  @id @default(uuid()) @db.Uuid
+  userId    String? @db.Uuid
   action    String
   timestamp BigInt
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user      User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model StudentProfile {
+  id                  String   @id @default(uuid()) @db.Uuid
+  userId              String   @db.Uuid
+  bookId              String   @db.Uuid
+  profileMarkdown     String   @default("")
+  cognitiveMetrics    String   @default("{}")
+  learningPatterns    String   @default("{}")
+  errorPatterns       String   @default("{}")
+  strengthWeaknessMap String   @default("{}")
+  version             Int      @default(1)
+  lastCompiledAt      DateTime @default(now())
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book                Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([userId, bookId])
+}
+
+model ActivityEvent {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  bookId        String?  @db.Uuid
+  sessionId     String   @default("")
+  eventType     String
+  eventSubtype  String   @default("")
+  payload       String   @default("{}")
+  chapterNum    Int?
+  conceptId     String?  @db.Uuid
+  bloomCategory String   @default("")
+  complexity    Float    @default(0.0)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, eventType])
+  @@index([userId, bookId, eventType])
 }
 
 model StudentConceptState {
-  id           String   @id @default(uuid()) @db.Uuid
-  userId       String   @db.Uuid
-  conceptId    String   @db.Uuid
-  interval     Int      @default(0)
-  repetition   Int      @default(0)
-  easeFactor   Float    @default(2.5)
-  nextReview   BigInt   @default(0)
-  drawing      String   @default("")
-  mastery      Float    @default(0.0)
-  slipsCount   Int      @default(0)
-  guessesCount Int      @default(0)
-  
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  concept     Concept  @relation(fields: [conceptId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String @id @default(uuid()) @db.Uuid
+  userId       String @db.Uuid
+  conceptId    String @db.Uuid
+  interval     Int    @default(0)
+  repetition   Int    @default(0)
+  easeFactor   Float  @default(2.5)
+  nextReview   BigInt @default(0)
+  drawing      String @default("")
+  mastery      Float  @default(0.0)
+  slipsCount   Int    @default(0)
+  guessesCount Int    @default(0)
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concept   Concept  @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([userId, conceptId])
 }
@@ -172,12 +214,12 @@ model StudentQuestion {
   chapterNum Int
   question   String
   answer     String
-  category   String   // Bloom's levels: Remember, Understand, Apply, Analyze, Evaluate, Create
-  complexity Float    // Bloom level scale 1-6 + sub-score
+  category   String // Bloom's levels: Remember, Understand, Apply, Analyze, Evaluate, Create
+  complexity Float // Bloom level scale 1-6 + sub-score
   createdAt  DateTime @default(now())
 
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  book       Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
 }
 
 model RefreshToken {
@@ -188,7 +230,7 @@ model RefreshToken {
   revoked   Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Assignment {
@@ -209,7 +251,7 @@ model AssignmentSubmission {
   userId       String     @db.Uuid
   responses    String     @default("{}") // JSON string mapping conceptId -> userAnswer
   gradeReport  String     @default("{}") // JSON string mapping conceptId -> { rating, feedback, conceptTitle }
-  score        Float      @default(0.0)  // Scaled 0-100 average grade
+  score        Float      @default(0.0) // Scaled 0-100 average grade
   status       String     @default("SUBMITTED") // SUBMITTED, GRADED
   assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)

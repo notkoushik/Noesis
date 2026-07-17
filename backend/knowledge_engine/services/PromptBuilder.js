@@ -2,7 +2,7 @@ export const PromptBuilder = {
   /**
    * Builds the finalized prompts for the LLM using graph and search contexts.
    */
-  buildPrompt(queryStr, graphContext, searchContext, traversalPath) {
+  buildPrompt(queryStr, graphContext, searchContext, traversalPath, studentProfile = '') {
     let contextSection = '';
     
     if (graphContext) {
@@ -31,11 +31,20 @@ ${searchContext}
 `;
     }
 
+    const profileSection = studentProfile ? `
+STUDENT LEARNING PROFILE (personalize only when relevant):
+---
+${studentProfile}
+---
+Use this evidence to calibrate depth and examples. Address prerequisite gaps before advanced material, but do not mention internal profiling unless it directly helps the student.
+` : '';
+
     return `You are a professional textbook teaching assistant.
 Answer the following user question:
 "${queryStr}"
 
 ${contextSection}
+${profileSection}
 
 Guidelines:
 1. Provide a clear, comprehensive answer using the context.

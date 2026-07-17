@@ -4,10 +4,11 @@ import { PromptBuilder } from './PromptBuilder.js';
 import { LLMProvider } from '../providers/LLMProvider.js';
 
 export class KnowledgeService {
-  constructor({ conceptRepository, graphTraversal, retrievalService }) {
+  constructor({ conceptRepository, graphTraversal, retrievalService, profileCompiler = null }) {
     this.conceptRepository = conceptRepository;
     this.graphTraversal = graphTraversal;
     this.retrievalService = retrievalService;
+    this.profileCompiler = profileCompiler;
   }
 
   /**
@@ -99,7 +100,8 @@ export class KnowledgeService {
 
     // --- Step 6: Context & Prompt Assembly ---
     const { graphContext, searchContext, traversalPath } = ContextBuilder.buildContext(graphNodes, rankedChunks);
-    const prompt = PromptBuilder.buildPrompt(queryStr, graphContext, searchContext, traversalPath);
+    const studentProfile = this.profileCompiler ? await this.profileCompiler.getCompiledProfile(userId, book_id) : '';
+    const prompt = PromptBuilder.buildPrompt(queryStr, graphContext, searchContext, traversalPath, studentProfile);
 
     // --- Step 7: LLM Call ---
     let answer = '';

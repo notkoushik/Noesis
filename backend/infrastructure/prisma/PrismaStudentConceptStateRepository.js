@@ -32,7 +32,9 @@ export class PrismaStudentConceptStateRepository extends IStudentConceptStateRep
         easeFactor: mapped.easeFactor,
         nextReview: mapped.nextReview,
         drawing: mapped.drawing,
-        mastery: mapped.mastery
+        mastery: mapped.mastery,
+        slipsCount: mapped.slipsCount,
+        guessesCount: mapped.guessesCount
       },
       create: mapped
     });

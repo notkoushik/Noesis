@@ -13,6 +13,10 @@ import {
   usageRepository,
   userRepository,
   studentQuestionRepository,
+  studentProfileRepository,
+  activityTracker,
+  profileCompiler,
+  profileRecompiler,
   knowledgeService,
   graphService,
   knowledgeApplicationService
@@ -359,6 +363,12 @@ app.post('/api/auth/login', asyncHandler(async (req, res) => {
     }
   });
 
+  // Start an activity session and refresh each per-book profile without delaying login.
+  activityTracker.startSession(user.id, { loginTime: new Date().toISOString() }).catch((err) => console.warn('Could not start activity session:', err.message));
+  client.book.findMany({ where: { ownerId: user.id }, select: { id: true } })
+    .then((books) => books.forEach((book) => profileRecompiler.schedule(user.id, book.id, 'login')))
+    .catch((err) => console.warn('Could not schedule profile refresh:', err.message));
+
   // Set cookies
   res.cookie('access_token', accessToken, {
     httpOnly: true,
@@ -390,6 +400,10 @@ app.post('/api/auth/logout', asyncHandler(async (req, res) => {
   const refreshToken = req.cookies.refresh_token;
   if (refreshToken) {
     const client = getPrismaClient();
+    const storedToken = await client.refreshToken.findUnique({ where: { token: refreshToken }, select: { userId: true } });
+    if (storedToken?.userId) {
+      activityTracker.endSession(storedToken.userId, { logoutTime: new Date().toISOString() }).catch((err) => console.warn('Could not end activity session:', err.message));
+    }
     await client.refreshToken.deleteMany({ where: { token: refreshToken } });
   }
 
@@ -458,7 +472,10 @@ async function groqChat(prompt, model = 'llama-3.1-8b-instant', maxTokens = 512)
   return response.choices[0]?.message?.content?.trim() || '';
 }
 
-async function ollamaChat(prompt, model = process.env.LOCAL_LLM_MODEL || 'local-qwen:latest', maxTokens = 4096) {
+async function ollamaChat(prompt, model = process.env.LOCAL_LLM_MODEL || 'local-qwen:latest', maxTokens = 4096, { format = null, options = {} } = {}) {
+  // 31B quantized models commonly fail with HTTP 500 when the context is too large
+  // for available RAM/VRAM. 8K is enough for the chunked index parser and safer by default.
+  const configuredContext = Number.parseInt(process.env.LOCAL_LLM_CONTEXT || '8192', 10);
   const response = await fetch(process.env.LOCAL_LLM_URL || 'http://localhost:11434/api/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -467,10 +484,19 @@ async function ollamaChat(prompt, model = process.env.LOCAL_LLM_MODEL || 'local-
       prompt,
       stream: false,
       keep_alive: '10m',
-      options: { num_ctx: 4096, num_predict: maxTokens, temperature: 0.2 }
+      ...(format ? { format } : {}),
+      options: {
+        num_ctx: Number.isFinite(configuredContext) ? configuredContext : 16384,
+        num_predict: maxTokens,
+        temperature: 0.1,
+        ...options
+      }
     })
   });
-  if (!response.ok) throw new Error(`Ollama HTTP ${response.status}`);
+  if (!response.ok) {
+    const errorBody = await response.text().catch(() => '');
+    throw new Error(`Ollama HTTP ${response.status}${errorBody ? `: ${errorBody.slice(0, 500)}` : ''}`);
+  }
   const data = await response.json();
   return data.response?.trim() || '';
 }
@@ -479,7 +505,7 @@ async function ollamaChat(prompt, model = process.env.LOCAL_LLM_MODEL || 'local-
 // Tries Gemini (gemini-2.5-flash — more stable quota), retries once on 503,
 // then automatically falls back to Groq. No endpoint ever needs to handle
 // provider errors manually.
-async function callAI(parts, { geminiModel = 'gemini-2.5-flash', groqModel = 'llama-3.3-70b-versatile', maxTokens = 4096, retries = 1 } = {}) {
+async function callAI(parts, { geminiModel = 'gemini-2.5-flash', groqModel = 'llama-3.3-70b-versatile', maxTokens = 4096, retries = 1, localFormat = null, localOptions = {}, validateLocalResponse = null } = {}) {
   const isTextOnly = typeof parts === 'string' || (Array.isArray(parts) && parts.every(p => typeof p === 'string'));
   const textParts = Array.isArray(parts) ? parts.filter(p => typeof p === 'string').join('\n\n') : String(parts);
 
@@ -487,8 +513,9 @@ async function callAI(parts, { geminiModel = 'gemini-2.5-flash', groqModel = 'll
     try {
       const localModel = process.env.LOCAL_LLM_MODEL || 'local-qwen:latest';
       console.log(`[callAI] Querying local Ollama (${localModel})...`);
-      const text = await ollamaChat(textParts, localModel, maxTokens);
-      if (text) return text;
+      const text = await ollamaChat(textParts, localModel, maxTokens, { format: localFormat, options: localOptions });
+      if (text && (!validateLocalResponse || validateLocalResponse(text))) return text;
+      throw new Error('Local model did not return a valid structured response.');
     } catch (err) {
       console.warn(`[callAI] Local Ollama failed; falling back to Gemini/Groq: ${err.message}`);
     }
@@ -679,38 +706,101 @@ app.post('/api/book/reset', asyncHandler(async (req, res) => {
   res.json({ success: true, message: `Reset index for book workspace "${bookId}" successfully.` });
 }));
 
+function extractChapterArray(rawText) {
+  const text = String(rawText || '').trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '');
+  const start = text.indexOf('[');
+  const end = text.lastIndexOf(']');
+  if (start < 0 || end <= start) throw new Error('No JSON array found in the model response.');
+  const parsed = JSON.parse(text.slice(start, end + 1));
+  if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('The model response did not contain chapter entries.');
+  return parsed;
+}
+
+function splitIndexText(text, maxChars = 7500) {
+  const lines = String(text).replace(/\r/g, '').split('\n');
+  const chunks = [];
+  let chunk = '';
+  for (const line of lines) {
+    if (chunk && chunk.length + line.length + 1 > maxChars) {
+      chunks.push(chunk);
+      chunk = '';
+    }
+    chunk += `${line}\n`;
+  }
+  if (chunk.trim()) chunks.push(chunk);
+  return chunks.length ? chunks : [String(text)];
+}
+
+function normalizeChapters(rawChapters) {
+  const seen = new Set();
+  const colors = ['primary', 'blue', 'purple', 'gold', 'orange'];
+  const unique = rawChapters.filter((chapter) => {
+    const title = String(chapter?.title || '').trim();
+    if (!title) return false;
+    const key = `${chapter?.num || ''}:${title.toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return unique.map((chapter, index) => ({
+    num: Number.isFinite(Number(chapter.num)) ? Number(chapter.num) : index + 1,
+    title: String(chapter.title).trim(),
+    color: colors[index % colors.length],
+    desc: typeof chapter.desc === 'string' && chapter.desc.trim() ? chapter.desc.trim() : 'Table of contents entry.',
+    topics: Array.isArray(chapter.topics) ? chapter.topics.filter((topic) => typeof topic === 'string' && topic.trim()).slice(0, 12) : [],
+    pages: chapter.pages === undefined || chapter.pages === null ? '' : String(chapter.pages).trim()
+  })).sort((a, b) => a.num - b.num);
+}
+
 // AI Endpoint: Parse Index image upload or plain text
 app.post('/api/book/index', asyncHandler(async (req, res) => {
-  if (!aiClient && !groqClient) {
+  const localEnabled = process.env.LLM_MODE === 'local';
+  if (!aiClient && !groqClient && !localEnabled) {
     return res.status(503).json({ error: 'AI features are disabled (no API keys configured).' });
   }
 
   const { image, images, text } = req.body;
 
-  const PARSE_PROMPT = `You are a professional textbook parsing assistant.
+  const PARSE_PROMPT = `You extract textbook chapter headings from a table of contents.
 Scan the provided index page / Table of Contents data (which may be text or image(s) representing consecutive pages).
-Extract the chapters into a single chronological structured JSON list matching this schema:
+Return ONLY actual top-level chapters or numbered units, not every subsection, index entry, or page heading.
+Extract a chronological JSON array matching this minimal schema:
 [
   {
     "num": 1,
     "title": "Introduction to Probability",
-    "color": "primary",
-    "desc": "Short 1-2 sentence description of what the chapter covers based on the index subtopics.",
-    "topics": ["Sample Spaces", "Events", "Axioms"],
     "pages": "1-30"
   }
 ]
-Ensure the output is valid JSON. Do not wrap in markdown or add text outside of JSON. Return only the raw JSON.`;
+If a chapter number or page range is not present, use null or an empty string. Do not invent descriptions or topics.
+Return valid JSON only: no markdown, explanation, or code fences.`;
 
   let rawText;
 
   if (text && text.trim().length > 0) {
     req.ctx.logger.log('Parsing index via plain text input...');
-    // callAI handles Gemini → retry → Groq fallback automatically
-    rawText = await callAI(
-      [PARSE_PROMPT, `Raw Index Text Input:\n${text}`],
-      { geminiModel: 'gemini-2.5-flash', groqModel: 'llama-3.3-70b-versatile', maxTokens: 4096 }
-    );
+    const chunks = splitIndexText(text);
+    const extracted = [];
+    for (const [index, chunk] of chunks.entries()) {
+      req.ctx.logger.log(`Parsing index text chunk ${index + 1}/${chunks.length}...`);
+      const response = await callAI(
+        [PARSE_PROMPT, `Raw Index Text Input (chunk ${index + 1} of ${chunks.length}):\n${chunk}`],
+        {
+          geminiModel: 'gemini-2.5-flash',
+          groqModel: 'llama-3.3-70b-versatile',
+          maxTokens: 2048,
+          localFormat: 'json',
+          localOptions: { num_predict: 2048 },
+          validateLocalResponse: (candidate) => {
+            try { extractChapterArray(candidate); return true; } catch { return false; }
+          }
+        }
+      );
+      extracted.push(...extractChapterArray(response));
+    }
+    rawText = JSON.stringify(extracted);
   } else {
     let base64Images = [];
     if (Array.isArray(images)) {
@@ -736,22 +826,17 @@ Ensure the output is valid JSON. Do not wrap in markdown or add text outside of 
     // Images require Gemini (Groq doesn't support vision) — callAI will retry on 503
     rawText = await callAI(
       [PARSE_PROMPT, ...imageParts],
-      { geminiModel: 'gemini-2.5-flash', maxTokens: 4096 }
+      { geminiModel: 'gemini-2.5-flash', maxTokens: 2048 }
     );
 
     await usageRepository.logAction({ userId: req.ctx.userId, action: 'image_index_parse', timestamp: Date.now() });
   }
 
-  let cleanedText = rawText.trim();
-  if (cleanedText.startsWith('```')) {
-    cleanedText = cleanedText.replace(/^```json\s*/i, '').replace(/^```\s*/, '').replace(/```$/, '').trim();
-  }
-
   let newChapters;
   try {
-    newChapters = JSON.parse(cleanedText);
-  } catch {
-    return res.status(422).json({ error: 'AI returned invalid JSON. Try rephrasing the text or uploading a clearer image.' });
+    newChapters = normalizeChapters(extractChapterArray(rawText));
+  } catch (error) {
+    return res.status(422).json({ error: `AI returned an invalid chapter list: ${error.message}` });
   }
 
   if (!Array.isArray(newChapters) || newChapters.length === 0) {
@@ -1471,6 +1556,11 @@ app.post('/api/student/assignments/:id/submit', asyncHandler(async (req, res) =>
     }
   });
 
+  const weakConcepts = Object.values(gradeReport).filter((detail) => detail.rating === 1).map((detail) => detail.conceptTitle);
+  activityTracker.trackEvent(userId, 'HOMEWORK_SUBMIT', {
+    assignmentId, conceptsCount: concepts.length, score: finalScore, weakConcepts
+  }, { bookId: assignment.bookId, chapterNum: null }).catch((err) => req.ctx.logger?.warn?.('Activity event failed:', err.message));
+
   res.json({
     success: true,
     message: 'Assignment submitted and graded successfully!',
@@ -1587,6 +1677,12 @@ app.post('/api/notes/:chapterNum', asyncHandler(async (req, res) => {
     concepts
   );
 
+  activityTracker.trackEvent(req.ctx.userId, 'NOTE_EDIT', {
+    fieldsEdited: ['formulas', 'insights', 'problems', 'drawing'].filter((field) => ({ formulas, insights, problems, drawing })[field].trim()),
+    contentLength: formulas.length + insights.length + problems.length + drawing.length,
+    conceptsCount: concepts.length
+  }, { bookId: book_id, chapterNum }).catch((err) => req.ctx.logger?.warn?.('Activity event failed:', err.message));
+
   res.json({ success: true, message: `Notes saved for chapter ${chapterNum} of book ${book_id}` });
 }));
 
@@ -1596,6 +1692,16 @@ app.post('/api/ai/explain', asyncHandler(async (req, res) => {
   if (!text || !text.trim()) {
     return res.status(400).json({ error: 'Text content is required' });
   }
+
+  let explainBookId = req.body.book_id || 'ross_probability_statistics';
+  if (conceptId) {
+    const relatedConcept = await conceptRepository.getConceptById(req.ctx.userId, conceptId);
+    if (relatedConcept?.bookId) explainBookId = relatedConcept.bookId;
+  }
+  const explainProfile = await profileCompiler.getCompiledProfile(req.ctx.userId, explainBookId);
+  activityTracker.trackEvent(req.ctx.userId, 'EXPLAIN_REQUEST', { conceptId, mode }, {
+    bookId: explainBookId, conceptId, eventSubtype: `mode:${mode}`
+  }).catch((err) => req.ctx.logger?.warn?.('Activity event failed:', err.message));
 
   // Check if explanation is already cached in database
   if (conceptId) {
@@ -1615,6 +1721,8 @@ Explain the following concept or mathematical formula in detail:
 "${text}"
 
 Mode: ${mode === 'simple' ? 'Explain with simple analogies, intuitive descriptions, and real-world examples.' : 'Provide a rigorous mathematical derivation, proof steps, formal theorem definitions, and properties.'}
+
+${explainProfile ? `Student learning profile:\n${explainProfile}\n\nAdapt the explanation to this learner's current readiness and relevant prerequisite gaps.` : ''}
 
 Make sure to format all equations in LaTeX using $$ for block equations and $ for inline equations. Maintain a premium, educational, and clean tone.`;
 
@@ -1676,7 +1784,8 @@ app.post('/api/ai/generate-flashcards', asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Chapter number is required' });
   }
 
-  const prompt = `You are a cognitive science expert who specializes in active recall and spaced repetition flashcard design.
+  const flashcardProfile = await profileCompiler.getCompiledProfile(req.ctx.userId, book_id);
+  const prompt = `You are an expert textbook assessment designer. Create retrieval-practice cards from the supplied notes.
 Analyze the following notes written for a chapter in a textbook:
 Formulas:
 "${formulas}"
@@ -1685,13 +1794,28 @@ Insights:
 Problems:
 "${problems}"
 
-Generate a list of 3 to 6 high-quality flashcards (Question & Answer pairs) covering the most important formulas, rules, and proofs mentioned in these notes.
+${flashcardProfile ? `Student learning profile:\n${flashcardProfile}\nPrioritize cards that directly strengthen the learner's weak areas and prerequisite gaps when supported by these notes.` : ''}
+
+Generate 3 to 6 precise, answerable questions. Each question must test something the student can demonstrate from the notes.
+Use a balanced mix of these question types when the notes support them:
+- definition: define a term or state a rule
+- explain: explain why a result is true or what a formula means
+- compare: distinguish two related ideas
+- apply: calculate or apply a rule to a concrete mini-example
+- diagnose: identify and correct a common misconception or mistake
+- derive: show the key steps of a derivation or proof
+
+Avoid opinion prompts such as "What do you think?", "How important is ...?", or "What is your view?".
+Avoid vague prompts such as "Explain this topic". Make every question specific and objectively gradable.
+For apply questions, include all numbers and assumptions in the question. For derive questions, ask for a bounded set of steps.
 Your response MUST be in raw JSON format matching this schema:
 [
   {
-    "title": "Question/Formula definition prompt?",
+    "title": "A specific, objectively answerable question?",
     "info": "Detailed answer explaining the concept, proof, or variables in the equation.",
-    "keywords": ["keyword1", "keyword2"]
+    "keywords": ["keyword1", "keyword2"],
+    "questionType": "definition|explain|compare|apply|diagnose|derive",
+    "difficulty": "easy|medium|hard"
   }
 ]
 Do not wrap the JSON in markdown code blocks or add any other text outside the JSON. Return only the raw JSON.`;
@@ -1721,6 +1845,8 @@ Do not wrap the JSON in markdown code blocks or add any other text outside the J
     }
 
     const cards = JSON.parse(cleanedText);
+    if (!Array.isArray(cards)) throw new Error('Generated cards were not an array.');
+    const allowedTypes = new Set(['definition', 'explain', 'compare', 'apply', 'diagnose', 'derive']);
 
     // Save generated cards to database for this chapter
     const newCardsAdded = [];
@@ -1729,9 +1855,10 @@ Do not wrap the JSON in markdown code blocks or add any other text outside the J
       const newCard = {
         id: cardId,
         chapterNum,
-        title: card.title,
-        info: card.info,
+        title: String(card.title || '').trim(),
+        info: String(card.info || '').trim(),
         keywords: card.keywords || [],
+        type: allowedTypes.has(card.questionType) ? card.questionType : 'explain',
         interval: 0,
         repetition: 0,
         easeFactor: 2.5,
@@ -1740,6 +1867,10 @@ Do not wrap the JSON in markdown code blocks or add any other text outside the J
       await conceptRepository.upsertConcept(req.ctx.userId, book_id, newCard);
       newCardsAdded.push(newCard);
     }
+
+    activityTracker.trackEvent(req.ctx.userId, 'FLASHCARD_GEN', { cardsGenerated: newCardsAdded.length }, {
+      bookId: book_id, chapterNum
+    }).catch((err) => req.ctx.logger?.warn?.('Activity event failed:', err.message));
 
     res.json({ success: true, cards: newCardsAdded });
   } catch (err) {
@@ -1831,6 +1962,12 @@ app.post('/api/concepts/:id/review', asyncHandler(async (req, res) => {
       data: { masteryVelocity: nextVelocity }
     });
   }
+
+  activityTracker.trackEvent(req.ctx.userId, 'CONCEPT_REVIEW', {
+    conceptTitle: concept.title, rating, oldMastery, newMastery, slipDetected: rating === 1 && oldMastery >= 0.7,
+    guessDetected: rating === 3 && oldMastery < 0.3
+  }, { bookId: concept.bookId || 'ross_probability_statistics', conceptId, chapterNum: concept.chapterNum, eventSubtype: `rating:${rating}` })
+    .catch((err) => req.ctx.logger?.warn?.('Activity event failed:', err.message));
 
   res.json({
     success: true,
@@ -1992,6 +2129,12 @@ app.post('/api/concepts/:id/evaluate', asyncHandler(async (req, res) => {
     req.ctx.logger?.warn?.('Review mastery saved, but recall history could not be persisted:', historyError.message);
   }
 
+  activityTracker.trackEvent(req.ctx.userId, 'ACTIVE_RECALL', {
+    conceptTitle: concept.title, rating, oldMastery, newMastery, prerequisites: prerequisites.map((item) => item.title),
+    slipDetected: rating === 1 && oldMastery >= 0.7, guessDetected: rating === 3 && oldMastery < 0.3
+  }, { bookId: concept.bookId || 'ross_probability_statistics', conceptId, chapterNum: concept.chapterNum, eventSubtype: `rating:${rating}`, complexity: Number(rating) })
+    .catch((err) => req.ctx.logger?.warn?.('Activity event failed:', err.message));
+
   res.json({
     success: true,
     answerSaved: true,
@@ -2067,6 +2210,26 @@ app.get('/api/student/analytics', asyncHandler(async (req, res) => {
   });
 }));
 
+// Compiled per-book learning profile for the student dashboard and AI clients.
+app.get('/api/student/profile', asyncHandler(async (req, res) => {
+  const { book_id = 'ross_probability_statistics', refresh = 'false' } = req.query;
+  const userId = req.ctx.userId;
+  const bookId = await resolveBookId(book_id);
+  if (!bookId) return res.status(404).json({ error: 'Book workspace not found.' });
+  let profile = await studentProfileRepository.getProfile(userId, bookId);
+  if (!profile || refresh === 'true') profile = await profileCompiler.compile(userId, bookId);
+  res.json({
+    success: true,
+    profileMarkdown: profile.profileMarkdown,
+    cognitiveMetrics: JSON.parse(profile.cognitiveMetrics || '{}'),
+    learningPatterns: JSON.parse(profile.learningPatterns || '{}'),
+    errorPatterns: JSON.parse(profile.errorPatterns || '{}'),
+    strengthWeaknessMap: JSON.parse(profile.strengthWeaknessMap || '{}'),
+    version: profile.version,
+    lastCompiledAt: profile.lastCompiledAt
+  });
+}));
+
 // AI Coaching Insight Endpoint: Generates natural narrative mentor coaching briefings
 app.get('/api/student/coaching-insight', asyncHandler(async (req, res) => {
   const { book_id = 'ross_probability_statistics' } = req.query;
@@ -2077,6 +2240,12 @@ app.get('/api/student/coaching-insight', asyncHandler(async (req, res) => {
   const user = await client.user.findUnique({ where: { id: userId } });
   if (!user) {
     return res.status(404).json({ error: 'Student profile not found.' });
+  }
+
+  let compiledProfile = await profileCompiler.getCompiledProfile(userId, bookId);
+  if (!compiledProfile) {
+    const profile = await profileCompiler.compile(userId, bookId);
+    compiledProfile = profile.profileMarkdown;
   }
 
   // Aggregate active recall data
@@ -2122,12 +2291,16 @@ You are an expert academic coach and study mentor. Write a personalized, motivat
 ## Cognitive Question Classification (Bloom's Taxonomy Distribution)
 ${bloomSummary}
 
+## Compiled Student Learning Profile
+${compiledProfile}
+
 ---
 Task:
 Provide 2-3 short, highly actionable paragraphs of mentor-style narrative coaching.
 - Ground your analysis in Bloom's Taxonomy levels of their questions (e.g. explain if they are stuck at "Apply" calculations vs "Understand" concepts).
 - Discuss their relative mastery velocity and slip/guess patterns (e.g., if slips are high, warn them against rushing through familiar topics).
 - Keep it highly professional, premium, encouraging, and clear. Avoid listing raw numbers directly in text unless explaining the trend. Use standard markdown.
+- Treat the compiled profile as the primary source of personalization and do not characterize this as an IQ measurement.
 `;
 
   let insight = "Ask some questions to the AI Tutor or review your concepts first to receive personalized coaching insights.";
@@ -2420,6 +2593,18 @@ Respond ONLY with a valid JSON block containing:
   } catch (logErr) {
     console.error('Failed to log student question or update learningStyleTag:', logErr.message);
   }
+
+  activityTracker.trackEvent(req.ctx.userId, 'AI_QUESTION', {
+    strategyUsed: result.strategyUsed,
+    conceptsInvolved: (result.chunksRetrieved || []).slice(0, 8).map((item) => item.title).filter(Boolean),
+    traversalPath: result.traversalPath || null
+  }, {
+    bookId: resolvedBookId,
+    chapterNum: chNum,
+    eventSubtype: `bloom:${category}`,
+    bloomCategory: category,
+    complexity
+  }).catch((err) => req.ctx.logger?.warn?.('Activity event failed:', err.message));
 
   res.json({
     ...result,

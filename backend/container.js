@@ -22,6 +22,8 @@ import { PrismaUserRepository } from './infrastructure/prisma/PrismaUserReposito
 import { PrismaUsageRepository } from './infrastructure/prisma/PrismaUsageRepository.js';
 import { PrismaStudentConceptStateRepository } from './infrastructure/prisma/PrismaStudentConceptStateRepository.js';
 import { PrismaStudentQuestionRepository } from './infrastructure/prisma/PrismaStudentQuestionRepository.js';
+import { PrismaStudentProfileRepository } from './infrastructure/prisma/PrismaStudentProfileRepository.js';
+import { PrismaActivityEventRepository } from './infrastructure/prisma/PrismaActivityEventRepository.js';
 
 // Domain Services
 import { RetrievalService } from './knowledge_engine/services/RetrievalService.js';
@@ -29,6 +31,9 @@ import { GraphValidator } from './knowledge_engine/services/GraphValidator.js';
 import { GraphTraversal } from './knowledge_engine/services/GraphTraversal.js';
 import { GraphService } from './knowledge_engine/services/GraphService.js';
 import { KnowledgeService } from './knowledge_engine/services/KnowledgeService.js';
+import { ActivityTracker } from './domain/services/ActivityTracker.js';
+import { ProfileCompiler } from './domain/services/ProfileCompiler.js';
+import { ProfileRecompiler } from './domain/services/ProfileRecompiler.js';
 
 // Application Services
 import { KnowledgeApplicationService } from './application/KnowledgeApplicationService.js';
@@ -57,11 +62,24 @@ const userRepository = new PrismaUserRepository({ userMapper });
 const usageRepository = new PrismaUsageRepository({ usageMapper });
 const studentConceptStateRepository = new PrismaStudentConceptStateRepository({ studentConceptStateMapper });
 const studentQuestionRepository = new PrismaStudentQuestionRepository();
+const studentProfileRepository = new PrismaStudentProfileRepository();
+const activityEventRepository = new PrismaActivityEventRepository();
 
 // 3. Instantiate Domain Services (injecting Repositories / Mappers / other Services)
 const retrievalService = new RetrievalService({ chunkRepository });
 const graphValidator = new GraphValidator({ edgeRepository });
 const graphTraversal = new GraphTraversal({ conceptRepository, edgeRepository });
+
+const profileCompiler = new ProfileCompiler({
+  studentProfileRepository,
+  activityEventRepository,
+  studentConceptStateRepository,
+  studentQuestionRepository,
+  conceptRepository,
+  graphTraversal
+});
+const profileRecompiler = new ProfileRecompiler({ profileCompiler });
+const activityTracker = new ActivityTracker({ activityEventRepository, profileRecompiler });
 
 const graphService = new GraphService({
   conceptRepository,
@@ -72,7 +90,8 @@ const graphService = new GraphService({
 const knowledgeService = new KnowledgeService({
   conceptRepository,
   graphTraversal,
-  retrievalService
+  retrievalService,
+  profileCompiler
 });
 
 // 4. Instantiate Application Services
@@ -101,6 +120,8 @@ export {
   usageRepository,
   studentConceptStateRepository,
   studentQuestionRepository,
+  studentProfileRepository,
+  activityEventRepository,
 
   // Services
   retrievalService,
@@ -108,6 +129,9 @@ export {
   graphTraversal,
   graphService,
   knowledgeService,
+  activityTracker,
+  profileCompiler,
+  profileRecompiler,
 
   // Application Layer
   knowledgeApplicationService

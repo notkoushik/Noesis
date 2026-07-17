@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Sparkles, Brain, CheckCircle, RotateCcw, AlertTriangle, HelpCircle, BookOpen, ChevronRight, Info } from 'lucide-react';
 import MathMarkdown from './MathMarkdown';
 import ErrorBoundary from './ErrorBoundary';
@@ -28,6 +28,16 @@ function validateLaTeXBrackets(text) {
   return { isValid: true };
 }
 
+function choicePreview(text) {
+  const normalized = String(text || '')
+    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
+    .replace(/\$([^$]+)\$/g, '$1')
+    .replace(/[>*`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return normalized.length > 240 ? `${normalized.slice(0, 237)}...` : normalized;
+}
+
 export default function FlashcardReview({ notesStore, activeChapterNum, onReviewRecorded, onFlashcardsGenerated, activeBookId, activeChMetadata, activeStudentId }) {
   const [reviewScope, setReviewScope] = useState('chapter'); // 'chapter' or 'all'
   const [cards, setCards] = useState([]);
@@ -36,6 +46,8 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
   const [loadingAI, setLoadingAI] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [userAnswer, setUserAnswer] = useState('');
+  const [answerMode, setAnswerMode] = useState('type');
+  const [selectedOptionId, setSelectedOptionId] = useState(null);
   const [evaluating, setEvaluating] = useState(false);
   const [evaluationResult, setEvaluationResult] = useState(null);
   const [showScopeDetails, setShowScopeDetails] = useState(false);
@@ -99,13 +111,25 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
       setIsFlipped(false);
       setErrorMsg('');
       setUserAnswer('');
+      setSelectedOptionId(null);
       setEvaluationResult(null);
     });
   }, [notesStore, activeChapterNum, reviewScope]);
 
   const activeCard = cards[currentIndex];
 
-  const handleEvaluateSubmit = async () => {
+  const choiceOptions = useMemo(() => {
+    if (!activeCard) return [];
+    const correct = { id: activeCard.id, text: activeCard.info || activeCard.title, correct: true };
+    const distractors = cards
+      .filter((card) => card.id !== activeCard.id && (card.info || card.title))
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3)
+      .map((card) => ({ id: card.id, text: card.info || card.title, correct: false }));
+    return [correct, ...distractors].sort(() => Math.random() - 0.5);
+  }, [activeCard, cards]);
+
+  const handleEvaluateSubmit = async (answer = userAnswer) => {
     if (!activeCard) return;
     setEvaluating(true);
     setErrorMsg('');
@@ -116,7 +140,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
           'Content-Type': 'application/json'
         },
         credentials: 'include',
-        body: JSON.stringify({ userAnswer })
+        body: JSON.stringify({ userAnswer: answer })
       });
       if (res.ok) {
         const data = await res.json();
@@ -160,6 +184,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
 
   const handleNextCard = () => {
     setUserAnswer('');
+    setSelectedOptionId(null);
     setEvaluationResult(null);
     setIsFlipped(false);
     setTimeout(() => {
@@ -493,9 +518,12 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
                 <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '2rem', fontWeight: 400, lineHeight: 1.2 }}>
                   {activeCard.title || 'Untitled Concept'}
                 </h2>
-                <span style={{ fontSize: '11px', color: 'var(--color-text-faint)', marginTop: 'var(--space-6)', fontWeight: 600 }}>
-                  Type your answer in the recall box below
-                </span>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', marginTop: 'var(--space-6)' }}>
+                  {activeCard.type && activeCard.type !== 'concept' && (
+                    <span className="keyword-chip" style={{ fontSize: '9px', textTransform: 'capitalize' }}>{activeCard.type} question</span>
+                  )}
+                  <span style={{ fontSize: '11px', color: 'var(--color-text-faint)', fontWeight: 600 }}>Answer from memory or choose the best explanation below</span>
+                </div>
               </div>
 
               {/* Card Back */}
@@ -624,7 +652,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
             </div>
           </div>
 
-          {/* Recall Text Area and Submit (card front) */}
+          {/* Recall response modes (card front) */}
           {!isFlipped && (
             <div className="glass-effect animate-in" style={{
               padding: 'var(--space-4)',
@@ -636,38 +664,33 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
               gap: 'var(--space-3)',
               marginBottom: 'var(--space-6)'
             }}>
-              <label style={{ fontSize: '10px', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', textAlign: 'left' }}>
-                Write your recall response below
-              </label>
-              <textarea
-                value={userAnswer}
-                onChange={(e) => setUserAnswer(e.target.value)}
-                placeholder="Type the concept definition, key terms, or LaTeX proof steps here..."
-                disabled={evaluating}
-                style={{
-                  width: '100%',
-                  height: '90px',
-                  background: 'rgba(0,0,0,0.15)',
-                  border: '1px solid var(--color-border)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: 'var(--space-3)',
-                  color: 'var(--color-text)',
-                  fontSize: 'var(--text-sm)',
-                  fontFamily: 'var(--font-body)',
-                  resize: 'none',
-                  outline: 'none',
-                  transition: 'border-color 0.2s, box-shadow 0.2s'
-                }}
-                onFocus={(e) => {
-                  e.target.style.borderColor = 'var(--color-primary)';
-                  e.target.style.boxShadow = '0 0 0 2px var(--color-primary-highlight)';
-                }}
-                onBlur={(e) => {
-                  e.target.style.borderColor = 'var(--color-border)';
-                  e.target.style.boxShadow = 'none';
-                }}
-              />
-              {userAnswer.trim() && (
+              <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--color-divider)', paddingBottom: 'var(--space-3)' }}>
+                <button onClick={() => setAnswerMode('type')} disabled={evaluating} style={{ padding: '6px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', background: answerMode === 'type' ? 'var(--color-primary-highlight)' : 'transparent', color: answerMode === 'type' ? 'var(--color-primary)' : 'var(--color-text-muted)', fontSize: '11px', fontWeight: 700 }}>Write your answer</button>
+                <button onClick={() => setAnswerMode('choice')} disabled={evaluating || choiceOptions.length < 2} style={{ padding: '6px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', background: answerMode === 'choice' ? 'var(--color-primary-highlight)' : 'transparent', color: answerMode === 'choice' ? 'var(--color-primary)' : 'var(--color-text-muted)', fontSize: '11px', fontWeight: 700 }}>Choose the correct answer</button>
+              </div>
+
+              {answerMode === 'type' ? <>
+                <label style={{ fontSize: '10px', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', textAlign: 'left' }}>Write your recall response below</label>
+                <textarea
+                  value={userAnswer}
+                  onChange={(e) => setUserAnswer(e.target.value)}
+                  placeholder="Type the concept definition, key terms, or LaTeX proof steps here..."
+                  disabled={evaluating}
+                  style={{ width: '100%', height: '90px', background: 'rgba(0,0,0,0.15)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', color: 'var(--color-text)', fontSize: 'var(--text-sm)', fontFamily: 'var(--font-body)', resize: 'none', outline: 'none' }}
+                />
+              </> : <>
+                <label style={{ fontSize: '10px', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', textAlign: 'left' }}>Choose the best explanation for this concept</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {choiceOptions.map((option, index) => (
+                    <button key={option.id} onClick={() => setSelectedOptionId(option.id)} disabled={evaluating} style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 'var(--radius-md)', border: `1px solid ${selectedOptionId === option.id ? 'var(--color-primary)' : 'var(--color-border)'}`, background: selectedOptionId === option.id ? 'var(--color-primary-highlight)' : 'rgba(0,0,0,0.12)', color: 'var(--color-text)', cursor: 'pointer', fontSize: '12px' }}>
+                      <strong style={{ color: 'var(--color-primary)', marginRight: '8px' }}>{String.fromCharCode(65 + index)}.</strong>
+                      <span>{choicePreview(option.text)}</span>
+                    </button>
+                  ))}
+                </div>
+              </>}
+
+              {answerMode === 'type' && userAnswer.trim() && (
                 <div style={{
                   padding: '12px',
                   background: 'rgba(255, 255, 255, 0.02)',
@@ -684,7 +707,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
                   <MathMarkdown text={userAnswer} />
                 </div>
               )}
-              {!mathValidation.isValid && (
+              {answerMode === 'type' && !mathValidation.isValid && (
                 <div style={{ 
                   display: 'flex', 
                   alignItems: 'center', 
@@ -700,8 +723,18 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
                 </div>
               )}
               <button
-                onClick={handleEvaluateSubmit}
-                disabled={evaluating || !userAnswer.trim()}
+                onClick={() => {
+                  if (answerMode === 'choice') {
+                    const selected = choiceOptions.find((option) => option.id === selectedOptionId);
+                    if (selected) {
+                      setUserAnswer(selected.text);
+                      handleEvaluateSubmit(selected.text);
+                    }
+                  } else {
+                    handleEvaluateSubmit();
+                  }
+                }}
+                disabled={evaluating || (answerMode === 'type' ? !userAnswer.trim() : !selectedOptionId)}
                 className="btn-add-keyword"
                 style={{
                   alignSelf: 'flex-end',
@@ -711,7 +744,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
                   fontSize: 'var(--text-xs)'
                 }}
               >
-                {evaluating ? 'AI Judge Evaluating...' : 'Submit Answer'}
+                {evaluating ? 'Checking answer...' : answerMode === 'choice' ? 'Check selected answer' : 'Submit answer'}
               </button>
             </div>
           )}
