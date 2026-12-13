@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Sparkles, Send, Database, Compass, ChevronDown, ChevronUp, AlertCircle, ArrowLeft, Network, GitBranch, ChevronRight, Trash2 } from 'lucide-react';
 import MathMarkdown from './MathMarkdown';
-
-const API_BASE = '/api';
+import { API_BASE, resolveApiUrl } from '../config/api';
 
 export default function KnowledgeEngineQA({ bookId, activeChapterNum, chapters, onBack, activeStudentId }) {
   const [queryStr, setQueryStr] = useState('');
@@ -724,7 +723,7 @@ function ConceptMapContainer({ bookId, activeStudentId }) {
     const fetchGraph = async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/graph/data?book_id=${bookId}`, {
+        const res = await fetch(resolveApiUrl(`/api/graph/data?book_id=${bookId}`), {
           credentials: 'include'
         });
         if (res.ok) {

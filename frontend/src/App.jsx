@@ -1,5 +1,6 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { API_BASE, resolveApiUrl } from './config/api';
 import { 
   BookOpen, PencilLine, FunctionSquare, Lightbulb, ClipboardList, 
   Search, PanelLeftClose, PanelLeftOpen, CloudCheck, Download, 
@@ -34,7 +35,7 @@ const TAG_COLORS = {
   orange:{bg:"var(--color-orange-highlight)",color:"var(--color-orange)"},
 };
 
-const API_BASE = '/api';
+// API_BASE imported from ./config/api
 
 function App() {
   const [chapters, setChapters] = useState([]);
@@ -120,7 +121,7 @@ function App() {
       ...(options.headers || {})
     };
     try {
-      const res = await fetch(url, { 
+      const res = await fetch(resolveApiUrl(url), { 
         ...options, 
         headers,
         credentials: 'include'

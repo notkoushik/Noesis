@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Sparkles, Brain, CheckCircle, RotateCcw, AlertTriangle, HelpCircle, BookOpen, ChevronRight, Info } from 'lucide-react';
 import MathMarkdown from './MathMarkdown';
 import ErrorBoundary from './ErrorBoundary';
+import { resolveApiUrl } from '../config/api';
 
 function validateLaTeXBrackets(text) {
   if (!text) return { isValid: true };
@@ -134,7 +135,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
     setEvaluating(true);
     setErrorMsg('');
     try {
-      const res = await fetch(`/api/concepts/${activeCard.id}/evaluate`, {
+      const res = await fetch(resolveApiUrl(`/api/concepts/${activeCard.id}/evaluate`), {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json'
@@ -203,7 +204,7 @@ export default function FlashcardReview({ notesStore, activeChapterNum, onReview
     setLoadingAI(true);
     setErrorMsg('');
     try {
-      const res = await fetch('/api/ai/generate-flashcards', {
+      const res = await fetch(resolveApiUrl('/api/ai/generate-flashcards'), {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json'

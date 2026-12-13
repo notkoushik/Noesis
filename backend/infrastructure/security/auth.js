@@ -1,23 +1,51 @@
 import crypto from 'crypto';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'ross_notes_super_secure_secret_key_987654321_token';
+const JWT_SECRET = (() => {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
+    return process.env.JWT_SECRET.trim();
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: JWT_SECRET environment variable (min 16 chars) is required in production.');
+  }
+  console.warn('⚠️ JWT_SECRET not set — using ephemeral dev secret (set JWT_SECRET in backend/.env).');
+  return crypto.randomBytes(32).toString('hex');
+})();
 
-// Hash password using native PBKDF2
-export function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
-  return `${salt}:${hash}`;
+const PBKDF2_LEGACY_ITERATIONS = 1000;
+const SCRYPT_KEYLEN = 64;
+
+function constantTimeEqualHexOrUtf8(a, b) {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
-// Verify password using native PBKDF2
+// Hash password using Node native scrypt (OWASP-recommended memory-hard KDF)
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, SCRYPT_KEYLEN).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+// Verify password (supports modern scrypt$salt$hash and legacy PBKDF2 salt:hash)
 export function verifyPassword(password, storedPasswordHash) {
   if (!storedPasswordHash) return false;
+
+  if (storedPasswordHash.startsWith('scrypt$')) {
+    const parts = storedPasswordHash.split('$');
+    if (parts.length !== 3) return false;
+    const [, salt, hash] = parts;
+    const computedHash = crypto.scryptSync(password, salt, SCRYPT_KEYLEN).toString('hex');
+    return constantTimeEqualHexOrUtf8(computedHash, hash);
+  }
+
   const parts = storedPasswordHash.split(':');
   if (parts.length !== 2) return false;
-  
+
   const [salt, hash] = parts;
-  const computedHash = crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
-  return computedHash === hash;
+  const computedHash = crypto.pbkdf2Sync(password, salt, PBKDF2_LEGACY_ITERATIONS, 64, 'sha512').toString('hex');
+  return constantTimeEqualHexOrUtf8(computedHash, hash);
 }
 
 // Helper to base64url encode/decode (standard for JWT)
@@ -59,7 +87,7 @@ export function verifyAccessToken(token) {
     .update(`${headerB64}.${payloadB64}`)
     .digest('base64url');
 
-  if (computedSignature !== signature) {
+  if (!constantTimeEqualHexOrUtf8(computedSignature, signature)) {
     return null; // Invalid signature
   }
 
