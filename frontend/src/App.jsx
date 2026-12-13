@@ -21,6 +21,8 @@ import SpacedRepetitionKanban from './components/SpacedRepetitionKanban';
 import ChaptersGrid from './components/ChaptersGrid';
 import TutorDashboard from './components/TutorDashboard';
 import StudentHomework from './components/StudentHomework';
+import AuthScreen from './components/AuthScreen';
+import NewBookModal from './components/NewBookModal';
 
 
 const generateConceptId = () => {
@@ -2370,247 +2372,26 @@ function App() {
 
   if (!currentUser) {
     return (
-      <div className="auth-overlay-container" style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'var(--color-bg)',
-        zIndex: 10000,
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: '24px',
-        color: 'var(--color-text)',
-        fontFamily: 'var(--font-body)'
-      }}>
-        <div className="glass-effect animate-in" style={{
-          width: '100%',
-          maxWidth: '400px',
-          padding: '32px',
-          borderRadius: 'var(--radius-xl)',
-          background: 'var(--color-surface)',
-          border: '1px solid var(--color-border)',
-          boxShadow: 'var(--shadow-lg)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '20px'
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--color-primary)', marginBottom: '8px' }}>
-              Noesis
-            </h1>
-            <p style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-              {authMode === 'login' ? 'Login to your personalized student workspace' : 'Register a new student profile'}
-            </p>
-          </div>
-
-          {authError && (
-            <div style={{
-              background: 'var(--color-warning-highlight)',
-              color: 'var(--color-warning)',
-              padding: '10px',
-              borderRadius: 'var(--radius-md)',
-              fontSize: '11px',
-              fontWeight: 600,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}>
-              <AlertTriangle size={14} />
-              <span>{authError}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {authMode === 'register' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-muted)' }}>Full Name</label>
-                <input
-                  type="text"
-                  value={authName}
-                  onChange={(e) => setAuthName(e.target.value)}
-                  placeholder="e.g. Alice Miller"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    background: 'var(--color-surface-offset)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: 'var(--color-text)',
-                    fontSize: '13px',
-                    outline: 'none'
-                  }}
-                />
-              </div>
-            )}
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-muted)' }}>Email Address</label>
-              <input
-                type="email"
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                placeholder="email@example.com"
-                required
-                style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  background: 'var(--color-surface-offset)',
-                  border: '1px solid var(--color-border)',
-                  borderRadius: 'var(--radius-sm)',
-                  color: 'var(--color-text)',
-                  fontSize: '13px',
-                  outline: 'none'
-                }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-muted)' }}>Password</label>
-              <div style={{ position: 'relative', width: '100%' }}>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '8px 40px 8px 12px',
-                    background: 'var(--color-surface-offset)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: 'var(--color-text)',
-                    fontSize: '13px',
-                    outline: 'none'
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  style={{
-                    position: 'absolute',
-                    right: '8px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: 'var(--color-text-faint)',
-                    padding: '4px',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-            </div>
-
-            {authMode === 'register' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-muted)' }}>Confirm Password</label>
-                <div style={{ position: 'relative', width: '100%' }}>
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    value={authConfirmPassword}
-                    onChange={(e) => setAuthConfirmPassword(e.target.value)}
-                    placeholder="••••••••"
-                    required
-                    style={{
-                      width: '100%',
-                      padding: '8px 40px 8px 12px',
-                      background: 'var(--color-surface-offset)',
-                      border: '1px solid var(--color-border)',
-                      borderRadius: 'var(--radius-sm)',
-                      color: 'var(--color-text)',
-                      fontSize: '13px',
-                      outline: 'none'
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    style={{
-                      position: 'absolute',
-                      right: '8px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: 'var(--color-text-faint)',
-                      padding: '4px',
-                      display: 'flex',
-                      alignItems: 'center'
-                    }}
-                  >
-                    {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={authLoading}
-              style={{
-                width: '100%',
-                height: '38px',
-                background: 'var(--color-primary)',
-                color: 'white',
-                border: 'none',
-                borderRadius: 'var(--radius-md)',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                marginTop: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px'
-              }}
-            >
-              {authLoading ? (
-                <div style={{
-                  width: '14px',
-                  height: '14px',
-                  border: '2px solid rgba(255,255,255,0.4)',
-                  borderTop: '2px solid white',
-                  borderRadius: '50%',
-                  animation: 'spin 0.8s linear infinite'
-                }} />
-              ) : (
-                authMode === 'login' ? 'Sign In' : 'Create Account'
-              )}
-            </button>
-          </form>
-
-          <div style={{ textAlign: 'center', fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '8px' }}>
-            {authMode === 'login' ? (
-              <span>
-                New student?{' '}
-                <button
-                  onClick={() => { setAuthMode('register'); setAuthError(''); }}
-                  style={{ background: 'none', border: 'none', color: 'var(--color-primary)', cursor: 'pointer', fontWeight: 600 }}
-                >
-                  Create an account
-                </button>
-              </span>
-            ) : (
-              <span>
-                Already have an account?{' '}
-                <button
-                  onClick={() => { setAuthMode('login'); setAuthError(''); }}
-                  style={{ background: 'none', border: 'none', color: 'var(--color-primary)', cursor: 'pointer', fontWeight: 600 }}
-                >
-                  Sign In
-                </button>
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
+      <AuthScreen
+        authMode={authMode}
+        setAuthMode={setAuthMode}
+        authError={authError}
+        setAuthError={setAuthError}
+        authName={authName}
+        setAuthName={setAuthName}
+        authEmail={authEmail}
+        setAuthEmail={setAuthEmail}
+        authPassword={authPassword}
+        setAuthPassword={setAuthPassword}
+        authConfirmPassword={authConfirmPassword}
+        setAuthConfirmPassword={setAuthConfirmPassword}
+        showPassword={showPassword}
+        setShowPassword={setShowPassword}
+        showConfirmPassword={showConfirmPassword}
+        setShowConfirmPassword={setShowConfirmPassword}
+        authLoading={authLoading}
+        onSubmit={handleAuthSubmit}
+      />
     );
   }
 
@@ -2623,116 +2404,18 @@ function App() {
 
       {/* New Book Workspace Modal */}
       {isNewBookModalOpen && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.6)',
-          zIndex: 100,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: 'var(--space-4)',
-          backdropFilter: 'blur(6px)'
-        }}>
-          <div className="glass-effect" style={{
-            width: '100%',
-            maxWidth: '400px',
-            borderRadius: 'var(--radius-xl)',
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: 'var(--shadow-lg)'
-          }}>
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: 'var(--space-4) var(--space-5)',
-              background: 'var(--color-surface-2)',
-              borderBottom: '1px solid var(--color-divider)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-primary)' }}>
-                <PlusCircle size={18} />
-                <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>
-                  Create New Book Workspace
-                </span>
-              </div>
-              <button className="btn-concept-action" onClick={() => { setIsNewBookModalOpen(false); setNewBookTitle(''); setNewBookAuthor(''); }}>
-                <X size={18} />
-              </button>
-            </div>
-            
-            <form onSubmit={handleCreateBook} style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-muted)' }}>Book Title *</label>
-                <input 
-                  type="text" 
-                  value={newBookTitle}
-                  onChange={(e) => setNewBookTitle(e.target.value)}
-                  placeholder="e.g. Atomic Habits"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    background: 'var(--color-surface-2)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: 'var(--color-text)',
-                    fontSize: 'var(--text-xs)',
-                    outline: 'none'
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-muted)' }}>Author Name</label>
-                <input 
-                  type="text" 
-                  value={newBookAuthor}
-                  onChange={(e) => setNewBookAuthor(e.target.value)}
-                  placeholder="e.g. James Clear"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    background: 'var(--color-surface-2)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: 'var(--color-text)',
-                    fontSize: 'var(--text-xs)',
-                    outline: 'none'
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
-                <button
-                  type="button"
-                  onClick={() => { setIsNewBookModalOpen(false); setNewBookTitle(''); setNewBookAuthor(''); }}
-                  style={{
-                    flex: 1,
-                    height: '38px',
-                    background: 'var(--color-surface-offset)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-md)',
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    color: 'var(--color-text)'
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn-add-keyword"
-                  style={{ flex: 1.5, height: '38px', justifyContent: 'center' }}
-                >
-                  Create Workspace
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <NewBookModal
+          newBookTitle={newBookTitle}
+          setNewBookTitle={setNewBookTitle}
+          newBookAuthor={newBookAuthor}
+          setNewBookAuthor={setNewBookAuthor}
+          onClose={() => {
+            setIsNewBookModalOpen(false);
+            setNewBookTitle('');
+            setNewBookAuthor('');
+          }}
+          onCreate={handleCreateBook}
+        />
       )}
 
       {/* Book Settings Modal */}
