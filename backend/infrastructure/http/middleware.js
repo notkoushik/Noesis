@@ -36,7 +36,8 @@ const PUBLIC_PATHS = new Set([
   '/api/health',
   '/api/auth/login',
   '/api/auth/register',
-  '/api/auth/logout'
+  '/api/auth/logout',
+  '/api/auth/demo'
 ]);
 
 export function createAuthContextMiddleware({ userRepository }) {

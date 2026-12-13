@@ -1,4 +1,4 @@
-import { AlertTriangle, Eye, EyeOff } from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff, Sparkles } from 'lucide-react';
 
 export default function AuthScreen({
   authMode,
@@ -18,7 +18,8 @@ export default function AuthScreen({
   showConfirmPassword,
   setShowConfirmPassword,
   authLoading,
-  onSubmit
+  onSubmit,
+  onDemoLogin
 }) {
   return (
     <div
@@ -256,6 +257,32 @@ export default function AuthScreen({
             )}
           </button>
         </form>
+
+        {onDemoLogin && (
+          <button
+            type="button"
+            disabled={authLoading}
+            onClick={onDemoLogin}
+            style={{
+              width: '100%',
+              height: '36px',
+              background: 'var(--color-surface-offset)',
+              color: 'var(--color-primary)',
+              border: '1px solid var(--color-primary)',
+              borderRadius: 'var(--radius-md)',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px'
+            }}
+          >
+            <Sparkles size={14} />
+            <span>Launch Interactive Demo (No Sign-Up)</span>
+          </button>
+        )}
 
         <div style={{ textAlign: 'center', fontSize: '11px', color: 'var(--color-text-muted)', marginTop: '8px' }}>
           {authMode === 'login' ? (

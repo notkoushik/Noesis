@@ -130,6 +130,135 @@ export function createAuthRouter({ activityTracker, profileRecompiler }) {
     })
   );
 
+  router.post(
+    '/api/auth/demo',
+    asyncHandler(async (_req, res) => {
+      const client = getPrismaClient();
+      const demoEmail = 'demo@noesis.ai';
+
+      let user = await client.user.findUnique({ where: { email: demoEmail } });
+      if (!user) {
+        user = await client.user.create({
+          data: {
+            email: demoEmail,
+            name: 'Interview Reviewer',
+            passwordHash: hashPassword(crypto.randomBytes(24).toString('hex')),
+            learningStyleTag: 'Concept Explorer',
+            masteryVelocity: 0.35
+          }
+        });
+      }
+
+      try {
+        let book = await client.book.findFirst({
+          where: { ownerId: user.id, slug: 'ross_probability_statistics' }
+        });
+        if (!book) {
+          book = await client.book.create({
+            data: {
+              id: crypto.randomUUID(),
+              slug: 'ross_probability_statistics',
+              title: 'Introduction to Probability and Statistics',
+              author: 'Sheldon Ross',
+              domain: 'Mathematics',
+              ownerId: user.id
+            }
+          });
+          await client.chapter.createMany({
+            data: DEFAULT_CHAPTERS.map((ch) => ({
+              bookId: book.id,
+              num: ch.num,
+              title: ch.title,
+              color: ch.color,
+              desc: ch.desc,
+              topics: JSON.stringify(ch.topics),
+              pages: ch.pages
+            }))
+          });
+          await client.note.create({
+            data: {
+              userId: user.id,
+              bookId: book.id,
+              chapterNum: 2,
+              formulas: "$$P(A|B) = \\frac{P(B|A)P(A)}{P(B)}$$",
+              insights: "Bayes' formula updates prior belief P(A) into posterior P(A|B) after observing evidence B.",
+              problems: 'Calculate P(Disease | Positive Test) given 1% prevalence and 95% sensitivity.'
+            }
+          });
+
+          const c1Id = crypto.randomUUID();
+          const c2Id = crypto.randomUUID();
+          const c3Id = crypto.randomUUID();
+          await client.concept.createMany({
+            data: [
+              {
+                id: c1Id,
+                bookId: book.id,
+                chapterNum: 2,
+                title: "Bayes' Formula",
+                info: 'Relates conditional and marginal probabilities of random events: P(A|B) = P(B|A)P(A)/P(B).',
+                keywords: JSON.stringify(['conditional probability', 'posterior', 'prior']),
+                type: 'theorem',
+                status: 'APPROVED'
+              },
+              {
+                id: c2Id,
+                bookId: book.id,
+                chapterNum: 3,
+                title: 'Expected Value & Variance',
+                info: 'E[X] measures the center of a distribution; Var(X) = E[X^2] - (E[X])^2 measures spread.',
+                keywords: JSON.stringify(['expectation', 'variance', 'moments']),
+                type: 'definition',
+                status: 'APPROVED'
+              },
+              {
+                id: c3Id,
+                bookId: book.id,
+                chapterNum: 5,
+                title: 'Central Limit Theorem',
+                info: 'The normalized sum of i.i.d. random variables converges in distribution to a standard normal N(0,1).',
+                keywords: JSON.stringify(['CLT', 'sampling distribution', 'normal']),
+                type: 'theorem',
+                status: 'APPROVED'
+              }
+            ]
+          });
+          await client.edge.createMany({
+            data: [
+              { bookId: book.id, sourceId: c1Id, targetId: c2Id, relation: 'PREREQUISITE', status: 'APPROVED' },
+              { bookId: book.id, sourceId: c2Id, targetId: c3Id, relation: 'PREREQUISITE', status: 'APPROVED' }
+            ]
+          });
+        }
+      } catch (seedErr) {
+        console.warn('Demo workspace seed check skipped:', seedErr.message);
+      }
+
+      const accessToken = generateAccessToken(user);
+      const refreshToken = generateRefreshToken();
+      await client.refreshToken.create({
+        data: {
+          token: refreshToken,
+          userId: user.id,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+        }
+      });
+
+      setAuthCookies(res, accessToken, refreshToken);
+      res.json({
+        success: true,
+        demo: true,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          learningStyleTag: user.learningStyleTag,
+          masteryVelocity: user.masteryVelocity
+        }
+      });
+    })
+  );
+
   router.get(
     '/api/auth/session',
     asyncHandler(async (req, res) => {

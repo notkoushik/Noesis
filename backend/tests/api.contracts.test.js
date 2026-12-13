@@ -21,6 +21,9 @@ vi.mock('../infrastructure/prisma/client.js', () => ({
       findUnique: mockUserFindUnique,
       update: mockUserUpdate
     },
+    book: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'demo-book-1' })
+    },
     refreshToken: {
       findUnique: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockResolvedValue({}),
@@ -239,5 +242,18 @@ describe('Noesis Enterprise Backend HTTP Contracts', () => {
     const res = await request(app).get('/api/test-domain-error').set('Cookie', authCookie);
     expect(res.status).toBe(422);
     expect(res.body.error).toBe('Invalid graph edge cycle detected');
+  });
+
+  it('POST /api/auth/demo logs in without prior auth and sets session cookies', async () => {
+    const { app } = buildTestApp();
+    const res = await request(app).post('/api/auth/demo');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.demo).toBe(true);
+    expect(res.body.user.email).toBe('koushik@noesis.ai');
+    const cookies = res.headers['set-cookie'] || [];
+    expect(cookies.some((c) => c.startsWith('access_token='))).toBe(true);
+    expect(cookies.some((c) => c.startsWith('refresh_token='))).toBe(true);
   });
 });
