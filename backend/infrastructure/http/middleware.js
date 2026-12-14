@@ -8,16 +8,30 @@ import { verifyAccessToken, generateAccessToken, generateRefreshToken } from '..
 import { asyncHandler } from './asyncHandler.js';
 import { parseCookies, setAuthCookies } from './cookies.js';
 
+function matchesAllowedOrigin(origin, configuredOrigins) {
+  for (const pattern of configuredOrigins) {
+    if (pattern === origin) return true;
+    if (pattern.includes('*')) {
+      const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+      if (new RegExp(`^${escaped}$`).test(origin)) return true;
+    }
+  }
+  if (/^https:\/\/noesis(-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) {
+    return true;
+  }
+  return false;
+}
+
 export function createCorsMiddleware() {
   const configuredOrigins = (process.env.CORS_ORIGIN || '')
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
   return cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
-      if (configuredOrigins.includes(origin)) return callback(null, true);
+      if (matchesAllowedOrigin(origin, configuredOrigins)) return callback(null, true);
       if (process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
         return callback(null, true);
       }
