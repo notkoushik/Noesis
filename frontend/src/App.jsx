@@ -92,7 +92,7 @@ function App() {
   const [uploadError, setUploadError] = useState('');
   const [indexImages, setIndexImages] = useState([]);
   const [indexText, setIndexText] = useState('');
-  const [settingsTab, setSettingsTab] = useState('upload'); // 'upload' or 'text'
+  const [settingsTab, setSettingsTab] = useState('text'); // 'upload', 'text', or 'manage'
   const [parsedChapters, setParsedChapters] = useState(null);
   const [isReviewing, setIsReviewing] = useState(false);
 

@@ -39,6 +39,11 @@ export function hasAIConfigured() {
   return Boolean(aiClient || groqClient || process.env.LLM_MODE === 'local');
 }
 
+export function hasVisionConfigured() {
+  initAIClients();
+  return Boolean(aiClient);
+}
+
 export async function classifyBookDomain(title, author) {
   initAIClients();
   const prompt = `You are a book domain classifier. Given the title and author of a book, classify it into exactly ONE of these domains:

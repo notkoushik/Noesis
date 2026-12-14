@@ -309,8 +309,8 @@ export default function SettingsModal({
         ) : (
           <div style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', lineHeight: 1.6 }}>
-              Need to study a different textbook? Scan your book&apos;s **Table of Contents or Index**. You can upload multiple page
-              screenshots (which we compress to save credits) or paste plain text.
+              Need to study a different textbook? Add your book&apos;s <strong>Table of Contents</strong> by pasting plain text,
+              managing chapters manually, or uploading page screenshots (requires Gemini Vision).
             </p>
 
             <div style={{ display: 'flex', borderBottom: '1px solid var(--color-divider)', marginBottom: 'var(--space-1)' }}>

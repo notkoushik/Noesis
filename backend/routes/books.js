@@ -5,6 +5,7 @@ import {
   base64ToGenerativePart,
   classifyBookDomain,
   hasAIConfigured,
+  hasVisionConfigured,
   DEFAULT_CHAPTERS
 } from '../infrastructure/ai/aiClient.js';
 
@@ -198,6 +199,11 @@ Return valid JSON only: no markdown, explanation, or code fences.`;
         const base64Images = Array.isArray(images) ? images : image ? [image] : [];
         if (base64Images.length === 0) {
           return res.status(400).json({ error: 'Either plain text or at least one base64 image is required.' });
+        }
+        if (!hasVisionConfigured()) {
+          return res.status(400).json({
+            error: 'Image scanning requires GEMINI_API_KEY on the server. Please use "Paste Raw Text" or "Manage Chapters" instead.'
+          });
         }
 
         const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
