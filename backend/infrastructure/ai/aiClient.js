@@ -75,16 +75,29 @@ Respond with ONLY the single domain word from the list above. No explanation, no
   return 'general';
 }
 
-export async function groqChat(prompt, model = 'llama-3.1-8b-instant', maxTokens = 512) {
+const DEFAULT_GROQ_MODEL = () => process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+
+export async function groqChat(prompt, model = DEFAULT_GROQ_MODEL(), maxTokens = 1024) {
   initAIClients();
   if (!groqClient) throw new Error('Groq client not initialized');
-  const response = await groqClient.chat.completions.create({
-    model,
-    messages: [{ role: 'user', content: prompt }],
-    temperature: 0.2,
-    max_tokens: maxTokens
-  });
-  return response.choices[0]?.message?.content?.trim() || '';
+  const candidates = [...new Set([process.env.GROQ_MODEL, model, 'openai/gpt-oss-120b'].filter(Boolean))];
+  let lastErr;
+  for (const m of candidates) {
+    try {
+      const response = await groqClient.chat.completions.create({
+        model: m,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.2,
+        max_tokens: maxTokens
+      });
+      return response.choices[0]?.message?.content?.trim() || '';
+    } catch (err) {
+      lastErr = err;
+      if (err?.status === 403 || err?.status === 404) continue;
+      throw err;
+    }
+  }
+  throw lastErr || new Error('All Groq candidate models failed');
 }
 
 export async function ollamaChat(
@@ -175,13 +188,7 @@ export async function callAI(
   }
 
   if (groqClient && textParts.trim().length > 0) {
-    const response = await groqClient.chat.completions.create({
-      model: groqModel,
-      messages: [{ role: 'user', content: textParts }],
-      temperature: 0.1,
-      max_tokens: maxTokens
-    });
-    const text = response.choices[0]?.message?.content;
+    const text = await groqChat(textParts, process.env.GROQ_MODEL || groqModel, maxTokens);
     if (text && text.trim().length > 0) return text.trim();
   }
 
