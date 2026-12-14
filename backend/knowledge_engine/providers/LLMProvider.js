@@ -1,15 +1,14 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import Groq from 'groq-sdk';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { groqChat } from '../../infrastructure/ai/aiClient.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 let geminiClient = null;
-let groqClient = null;
 
 async function ollamaCompletion(prompt, model, maxTokens) {
   const response = await fetch(process.env.LOCAL_LLM_URL || 'http://localhost:11434/api/generate', {
@@ -39,20 +38,11 @@ if (geminiKey) {
   }
 }
 
-// Initialize Groq Client
-const groqKey = process.env.Groq_API_KEY || process.env.GROQ_API_KEY;
-if (groqKey) {
-  try {
-    groqClient = new Groq({ apiKey: groqKey });
-    console.log('✅ LLMProvider: Groq Client initialized.');
-  } catch (err) {
-    console.error('LLMProvider: Failed to initialize Groq Client:', err.message);
-  }
-}
+// Groq fallback delegated to infrastructure/ai/aiClient.js (supports GROQ_MODEL & openai/gpt-oss-120b)
 
 export const LLMProvider = {
   async generateCompletion(prompt, options = {}) {
-    const { model = 'gemini-2.5-flash', groqModel = 'llama-3.1-8b-instant', maxTokens = 2048 } = options;
+    const { model = 'gemini-2.5-flash', groqModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b', maxTokens = 2048 } = options;
     
     if (process.env.LLM_MODE === 'local') {
       try {
@@ -78,18 +68,12 @@ export const LLMProvider = {
       }
     }
     
-    // Fallback to Groq
-    if (groqClient) {
+    // Fallback to Groq via shared aiClient
+    if (process.env.GROQ_API_KEY || process.env.Groq_API_KEY) {
       try {
         console.log(`🤖 LLMProvider: Falling back to Groq (${groqModel})...`);
-        const response = await groqClient.chat.completions.create({
-          model: groqModel,
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.2,
-          max_tokens: maxTokens
-        });
-        const text = response.choices[0]?.message?.content;
-        if (text) return text.trim();
+        const text = await groqChat(prompt, groqModel, maxTokens);
+        if (text) return text;
       } catch (err) {
         console.error(`LLMProvider: Groq fallback failed. Error: ${err.message}`);
       }
