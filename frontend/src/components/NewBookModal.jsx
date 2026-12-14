@@ -1,10 +1,12 @@
-import { PlusCircle, X } from 'lucide-react';
+import { AlertTriangle, PlusCircle, X } from 'lucide-react';
 
 export default function NewBookModal({
   newBookTitle,
   setNewBookTitle,
   newBookAuthor,
   setNewBookAuthor,
+  isCreating = false,
+  createError = '',
   onClose,
   onCreate
 }) {
@@ -48,12 +50,37 @@ export default function NewBookModal({
             <PlusCircle size={18} />
             <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Create New Book Workspace</span>
           </div>
-          <button className="btn-concept-action" onClick={onClose}>
+          <button
+            type="button"
+            className="btn-concept-action"
+            onClick={onClose}
+            disabled={isCreating}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', opacity: isCreating ? 0.5 : 1 }}
+          >
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={onCreate} style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          {createError && (
+            <div
+              style={{
+                display: 'flex',
+                gap: '6px',
+                alignItems: 'center',
+                background: 'var(--color-warning-highlight)',
+                color: 'var(--color-warning)',
+                padding: 'var(--space-3)',
+                borderRadius: 'var(--radius-md)',
+                fontSize: '11px',
+                fontWeight: 600
+              }}
+            >
+              <AlertTriangle size={14} />
+              <span>{createError}</span>
+            </div>
+          )}
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-muted)' }}>Book Title *</label>
             <input
@@ -62,6 +89,7 @@ export default function NewBookModal({
               onChange={(e) => setNewBookTitle(e.target.value)}
               placeholder="e.g. Atomic Habits"
               required
+              disabled={isCreating}
               style={{
                 width: '100%',
                 padding: '8px 12px',
@@ -82,6 +110,7 @@ export default function NewBookModal({
               value={newBookAuthor}
               onChange={(e) => setNewBookAuthor(e.target.value)}
               placeholder="e.g. James Clear"
+              disabled={isCreating}
               style={{
                 width: '100%',
                 padding: '8px 12px',
@@ -99,6 +128,7 @@ export default function NewBookModal({
             <button
               type="button"
               onClick={onClose}
+              disabled={isCreating}
               style={{
                 flex: 1,
                 height: '38px',
@@ -107,14 +137,43 @@ export default function NewBookModal({
                 borderRadius: 'var(--radius-md)',
                 fontSize: 'var(--text-xs)',
                 fontWeight: 700,
-                cursor: 'pointer',
-                color: 'var(--color-text)'
+                cursor: isCreating ? 'not-allowed' : 'pointer',
+                color: 'var(--color-text)',
+                opacity: isCreating ? 0.55 : 1
               }}
             >
               Cancel
             </button>
-            <button type="submit" className="btn-add-keyword" style={{ flex: 1.5, height: '38px', justifyContent: 'center' }}>
-              Create Workspace
+            <button
+              type="submit"
+              disabled={isCreating}
+              className="btn-add-keyword"
+              style={{
+                flex: 1.5,
+                height: '38px',
+                justifyContent: 'center',
+                gap: '8px',
+                cursor: isCreating ? 'not-allowed' : 'pointer',
+                opacity: isCreating ? 0.78 : 1
+              }}
+            >
+              {isCreating ? (
+                <>
+                  <span
+                    style={{
+                      width: '13px',
+                      height: '13px',
+                      border: '2px solid rgba(255,255,255,0.4)',
+                      borderTop: '2px solid white',
+                      borderRadius: '50%',
+                      animation: 'spin 0.8s linear infinite'
+                    }}
+                  />
+                  <span>Creating...</span>
+                </>
+              ) : (
+                'Create Workspace'
+              )}
             </button>
           </div>
         </form>

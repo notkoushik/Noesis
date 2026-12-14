@@ -24,6 +24,7 @@ import StudentHomework from './components/StudentHomework';
 import AuthScreen from './components/AuthScreen';
 import NewBookModal from './components/NewBookModal';
 import SettingsModal from './components/SettingsModal';
+import ConfirmDialog from './components/ConfirmDialog';
 
 
 const generateConceptId = () => {
@@ -101,6 +102,10 @@ function App() {
   const [isNewBookModalOpen, setIsNewBookModalOpen] = useState(false);
   const [newBookTitle, setNewBookTitle] = useState('');
   const [newBookAuthor, setNewBookAuthor] = useState('');
+  const [createBookLoading, setCreateBookLoading] = useState(false);
+  const [createBookError, setCreateBookError] = useState('');
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [toast, setToast] = useState(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [conceptLoading, setConceptLoading] = useState(false);
   const [isAutoFilling, setIsAutoFilling] = useState(false);
@@ -1605,19 +1610,27 @@ function App() {
     }
   }, [activeBookId, apiFetch]);
 
+  const showToast = useCallback((message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast((prev) => (prev?.message === message ? null : prev)), 3500);
+  }, []);
+
   // Create a new book workspace
   const handleCreateBook = async (e) => {
     if (e) e.preventDefault();
+    if (createBookLoading) return;
     if (!newBookTitle.trim()) {
-      alert("Book title is required");
+      setCreateBookError('Book title is required.');
       return;
     }
+    setCreateBookLoading(true);
+    setCreateBookError('');
     const newId = 'book_' + Date.now();
     try {
       const res = await apiFetch(`${API_BASE}/books`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: newId, title: newBookTitle, author: newBookAuthor })
+        body: JSON.stringify({ id: newId, title: newBookTitle.trim(), author: newBookAuthor.trim() })
       });
       if (res.ok) {
         setNewBookTitle('');
@@ -1626,12 +1639,16 @@ function App() {
         await fetchBooks();
         setActiveBookId(newId);
         setActiveChapterNum(null);
+        showToast('Book workspace created.');
       } else {
-        alert("Failed to create book workspace.");
+        const errData = await res.json().catch(() => ({}));
+        setCreateBookError(errData.error || 'Failed to create book workspace.');
       }
     } catch (err) {
       console.error(err);
-      alert("Error connecting to server.");
+      setCreateBookError('Error connecting to server.');
+    } finally {
+      setCreateBookLoading(false);
     }
   };
 
@@ -1873,8 +1890,7 @@ function App() {
     return newConcept;
   }, [notesStore, activeChapterNum, triggerAutosave]);
 
-  const deleteConcept = useCallback((conceptId) => {
-    if (!confirm("Are you sure you want to delete this concept?")) return;
+  const performDeleteConcept = useCallback((conceptId) => {
     
     let chapterNum = activeChapterNum;
     for (const [chNum, data] of Object.entries(notesStore)) {
@@ -1897,6 +1913,20 @@ function App() {
     setNotesStore({ ...notesStore, [chapterNum]: updatedNotes });
     triggerAutosave(chapterNum, updatedNotes);
   }, [notesStore, activeChapterNum, expandedConceptId, triggerAutosave]);
+
+  const deleteConcept = useCallback((conceptId) => {
+    setConfirmDialog({
+      title: 'Delete Concept',
+      message: 'Are you sure you want to delete this concept card? This cannot be undone.',
+      confirmLabel: 'Delete Concept',
+      variant: 'danger',
+      onConfirm: () => {
+        performDeleteConcept(conceptId);
+        setConfirmDialog(null);
+        showToast('Concept deleted.');
+      }
+    });
+  }, [performDeleteConcept, showToast]);
 
   const updateConceptField = useCallback((conceptId, field, value) => {
     let chapterNum = activeChapterNum;
@@ -2111,7 +2141,18 @@ function App() {
       setUploadError('Failed to load and compress some images. Try again.');
     } finally {
       setUploadLoading(false);
+      setConfirmDialog(null);
     }
+  };
+
+  const handleDeleteBook = () => {
+    setConfirmDialog({
+      title: 'Delete Book Workspace',
+      message: `Are you sure you want to delete "${activeBookObj?.title || activeBookId}"? All chapters, notes, formulas, and flashcards will be permanently lost.`,
+      confirmLabel: 'Delete Book',
+      variant: 'danger',
+      onConfirm: executeDeleteBook
+    });
   };
 
   const removeIndexImage = (indexToRemove) => {
@@ -2231,8 +2272,7 @@ function App() {
     setParsedChapters(prev => prev.filter((_, idx) => idx !== index));
   };
 
-  const handleResetIndex = async () => {
-    if (!confirm('Are you sure you want to reset the book index back to Sheldon Ross defaults? All custom chapters list will be lost.')) return;
+  const executeResetIndex = async () => {
     setUploadLoading(true);
     setUploadError('');
     try {
@@ -2254,13 +2294,21 @@ function App() {
       setUploadError('Failed to connect to backend.');
     } finally {
       setUploadLoading(false);
+      setConfirmDialog(null);
     }
   };
 
-  const handleDeleteBook = async () => {
-    if (!confirm(`Are you sure you want to delete the book workspace "${activeBookObj?.title}"? All chapters, notes, formulas, and flashcards will be permanently lost!`)) {
-      return;
-    }
+  const handleResetIndex = () => {
+    setConfirmDialog({
+      title: 'Reset Book Index',
+      message: 'Are you sure you want to reset the book index back to defaults? Any custom chapter edits will be lost.',
+      confirmLabel: 'Reset Index',
+      variant: 'danger',
+      onConfirm: executeResetIndex
+    });
+  };
+
+  const executeDeleteBook = async () => {
     setUploadLoading(true);
     setUploadError('');
     try {
@@ -2283,7 +2331,7 @@ function App() {
         }
         setActiveChapterNum(null);
         await fetchBooks();
-        alert('Book workspace deleted successfully.');
+        showToast('Book workspace deleted successfully.');
       } else {
         const data = await res.json();
         setUploadError(data.error || 'Failed to delete book.');
@@ -2431,13 +2479,50 @@ function App() {
           setNewBookTitle={setNewBookTitle}
           newBookAuthor={newBookAuthor}
           setNewBookAuthor={setNewBookAuthor}
+          isCreating={createBookLoading}
+          createError={createBookError}
           onClose={() => {
+            if (createBookLoading) return;
             setIsNewBookModalOpen(false);
             setNewBookTitle('');
             setNewBookAuthor('');
+            setCreateBookError('');
           }}
           onCreate={handleCreateBook}
         />
+      )}
+
+      {confirmDialog && (
+        <ConfirmDialog
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          confirmLabel={confirmDialog.confirmLabel}
+          variant={confirmDialog.variant}
+          loading={uploadLoading}
+          onConfirm={confirmDialog.onConfirm}
+          onCancel={() => !uploadLoading && setConfirmDialog(null)}
+        />
+      )}
+
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '24px',
+            right: '24px',
+            zIndex: 10003,
+            padding: '10px 16px',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--color-surface-2)',
+            border: '1px solid var(--color-primary)',
+            color: 'var(--color-text)',
+            fontSize: '12px',
+            fontWeight: 600,
+            boxShadow: 'var(--shadow-lg)'
+          }}
+        >
+          {toast.message}
+        </div>
       )}
 
       {/* Book Settings Modal */}

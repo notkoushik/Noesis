@@ -243,10 +243,22 @@ export default function SettingsModal({
                             />
                           </div>
                         </td>
-                        <td style={{ padding: 'var(--space-2)', textAlign: 'center' }}>
+                        <td style={{ padding: 'var(--space-2)', textAlign: 'center', verticalAlign: 'middle' }}>
                           <button
+                            type="button"
                             onClick={() => removeParsedChapterRow(idx)}
-                            style={{ color: 'var(--color-error)', cursor: 'pointer', background: 'none', border: 'none' }}
+                            style={{
+                              color: 'var(--color-error)',
+                              cursor: 'pointer',
+                              background: 'none',
+                              border: 'none',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '28px',
+                              height: '28px',
+                              borderRadius: 'var(--radius-sm)'
+                            }}
                             title="Delete row"
                           >
                             <Trash2 size={16} />
@@ -538,25 +550,34 @@ export default function SettingsModal({
               <span style={{ fontSize: '10px', fontWeight: 800, color: 'var(--color-error)', letterSpacing: '0.05em' }}>
                 DANGER ZONE
               </span>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
                 <span style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>
                   Delete this entire book workspace and all related notes forever.
                 </span>
                 <button
+                  type="button"
                   onClick={handleDeleteBook}
                   disabled={uploadLoading}
-                  className="btn-concept-action delete"
                   style={{
-                    padding: '6px 12px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    padding: '8px 14px',
                     fontSize: '11px',
                     fontWeight: 700,
                     border: '1px solid var(--color-error)',
                     borderRadius: 'var(--radius-md)',
-                    background: 'rgba(239, 68, 68, 0.1)',
-                    color: 'var(--color-error)'
+                    background: 'rgba(239, 68, 68, 0.12)',
+                    color: 'var(--color-error)',
+                    cursor: uploadLoading ? 'not-allowed' : 'pointer',
+                    opacity: uploadLoading ? 0.6 : 1
                   }}
                 >
-                  Delete Book
+                  <Trash2 size={13} />
+                  <span>Delete Book</span>
                 </button>
               </div>
             </div>
