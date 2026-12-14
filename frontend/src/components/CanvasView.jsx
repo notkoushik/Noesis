@@ -1392,7 +1392,7 @@ export default function CanvasView({ activeBookId, activeBookTitle, chapters, on
 
   // Load canvas data from localStorage
   useEffect(() => {
-    const saved = localStorage.getItem(`canvas_${activeBookId}_${activeCanvasId}`);
+    const saved = localStorage.getItem(`canvas_v2_${activeBookId}_${activeCanvasId}`);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -1438,10 +1438,10 @@ export default function CanvasView({ activeBookId, activeBookTitle, chapters, on
         {
           id: 'welcome',
           type: 'textNode',
-          position: { x: 300, y: 50 },
+          position: { x: 380, y: 30 },
           data: { 
             title: 'Active Study Canvas', 
-            text: `# Infinite Study Canvas\n\nUse this canvas to visually organize chapters, links, and study cards.\n* **Double-click** anywhere to spawn a new text card.\n* Connect notes together by dragging handles.\n* Save occurs automatically.`,
+            text: `# Knowledge & Chapter Roadmap\n\nVisual map of your textbook chapters and study cards.\n* **Click** any chapter card to open notes & flashcards.\n* **Double-click** anywhere to add a study note card.`,
             color: '3',
             onUpdate: handleUpdateNodeData,
             onDelete: handleDeleteNode
@@ -1454,16 +1454,24 @@ export default function CanvasView({ activeBookId, activeBookTitle, chapters, on
       
       if (chapters && chapters.length > 0) {
         chapters.forEach((ch, idx) => {
-          const col = idx % 3;
           const row = Math.floor(idx / 3);
+          const rawCol = idx % 3;
+          // Serpentine S-curve: even rows left-to-right, odd rows right-to-left so edges never cross cards
+          const col = row % 2 === 0 ? rawCol : 2 - rawCol;
+          const chapterSummary = ch.desc && ch.desc.trim()
+            ? ch.desc.trim()
+            : ch.pages
+              ? `Pages ${ch.pages} • Open chapter notes & flashcards.`
+              : 'Open chapter notes, formulas & active recall cards.';
+
           initialNodes.push({
             id: `chapter-node-${ch.num}`,
             type: 'fileNode',
-            position: { x: 100 + col * 320, y: 280 + row * 200 },
+            position: { x: 80 + col * 340, y: 260 + row * 210 },
             data: { 
               title: `Chapter ${ch.num}: ${ch.title}`, 
               chapterNum: ch.num,
-              text: `Notes document and active recall concepts for this chapter. Click details to open.`,
+              text: chapterSummary,
               color: '1',
               onUpdate: handleUpdateNodeData,
               onDelete: handleDeleteNode,
@@ -1485,10 +1493,10 @@ export default function CanvasView({ activeBookId, activeBookTitle, chapters, on
                 onDeleteEdge: handleDeleteEdge
               },
               animated: true,
-              style: { stroke: 'var(--color-text-faint, #ffffff)', strokeWidth: 2 },
+              style: { stroke: 'var(--color-primary, #8b5cf6)', strokeWidth: 2 },
               markerEnd: {
                 type: MarkerType.ArrowClosed,
-                color: 'var(--color-text-faint, #ffffff)',
+                color: 'var(--color-primary, #8b5cf6)',
                 width: 15,
                 height: 15
               }
@@ -1512,7 +1520,7 @@ export default function CanvasView({ activeBookId, activeBookTitle, chapters, on
         return { ...node, data: cleanData };
       });
       
-      localStorage.setItem(`canvas_${activeBookId}_${activeCanvasId}`, JSON.stringify({
+      localStorage.setItem(`canvas_v2_${activeBookId}_${activeCanvasId}`, JSON.stringify({
         nodes: cleanNodes,
         edges
       }));

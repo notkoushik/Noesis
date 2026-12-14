@@ -2909,86 +2909,96 @@ function App() {
           </button>
         </div>
 
-        {/* Sidebar Menu Items (Aivora Style) */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '12px 8px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+        {/* Sidebar Menu Items (Focused Study Navigation) */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '10px 8px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
           {(() => {
             const activeTab = splits[activeSplitIndex]?.[activeTabIndices[activeSplitIndex]];
             const activeTypeToLabel = {
               'dashboard': 'Dashboard',
-              'ai-command': 'AI Command',
-              'study': 'Spaced Study',
-              'books-library': 'Projects',
-              'concepts-list': 'Tasks',
-              'kanban': 'Kanban',
-              'timeline': 'Timeline',
-              'graph': 'Workflow Builder',
-              'analytics': 'Analytics',
-              'coaching-reports': 'Reports',
               'chapters': 'Chapters',
+              'ai-command': 'AI Tutor',
+              'graph': 'Knowledge Graph',
+              'study': 'Spaced Study',
+              'analytics': 'Analytics',
+              'coaching-reports': 'Analytics',
               'tutor-curriculum': 'Curriculum Builder',
-              'student-homework': 'Assigned Homework',
-              'support': 'Help & Support'
+              'student-homework': 'Homework'
             };
             const activeMenuLabel = activeTab ? activeTypeToLabel[activeTab.type] : '';
 
-            return [
-              { label: 'Dashboard', icon: Layout, action: () => handleOpenTab({ id: 'dashboard', title: 'Dashboard', type: 'dashboard' }) },
-              { label: 'AI Command', icon: Sparkles, action: () => handleOpenTab({ id: 'ai-command', title: 'AI Command Center', type: 'ai-command' }) },
-              { label: 'Spaced Study', icon: Brain, action: () => handleOpenTab({ id: 'study', title: 'Study Active Recall', type: 'study' }) },
-              { label: 'Projects', icon: BookOpen, action: () => handleOpenTab({ id: 'books', title: 'Books Library', type: 'books-library' }) },
-              { label: 'Curriculum Builder', icon: Palette, action: () => handleOpenTab({ id: 'tutor-curriculum', title: 'Curriculum Builder', type: 'tutor-curriculum' }) },
-              { label: 'Assigned Homework', icon: ClipboardList, action: () => handleOpenTab({ id: 'homework', title: 'Assigned Homework', type: 'student-homework' }) },
-              { label: 'Tasks', icon: ClipboardList, action: () => handleOpenTab({ id: 'concepts', title: 'Concepts List', type: 'concepts-list' }) },
-              { label: 'Kanban', icon: RotateCcw, action: () => handleOpenTab({ id: 'kanban', title: 'Kanban Board', type: 'kanban' }) },
-              { label: 'Timeline', icon: Calendar, action: () => handleOpenTab({ id: 'timeline', title: 'Timeline', type: 'timeline' }) },
-              { label: 'Workflow Builder', icon: Palette, action: () => handleOpenTab({ id: 'graph', title: 'Graph View', type: 'graph' }) },
-              { label: 'Analytics', icon: FileText, action: () => handleOpenTab({ id: 'analytics', title: 'Analytics', type: 'analytics' }) },
-              { label: 'Reports', icon: Info, action: () => handleOpenTab({ id: 'coaching-reports', title: 'Coaching Insights', type: 'coaching-reports' }) },
-              { label: 'Chapters', icon: Book, action: () => handleOpenTab({ id: 'chapters', title: 'Chapters', type: 'chapters' }) },
-              { label: 'Help & Support', icon: HelpCircle, action: () => handleOpenTab({ id: 'support', title: 'Help & Support', type: 'support' }) }
-            ].map((item, idx) => {
-              const isItemActive = activeMenuLabel === item.label;
-              return (
-                <button
-                  key={idx}
-                  onClick={item.action}
-                  className="glass-btn"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '8px 12px',
-                    width: '100%',
-                    background: isItemActive ? 'rgba(124, 58, 237, 0.08)' : 'transparent',
-                    border: 'none',
-                    borderLeft: isItemActive ? '2px solid var(--color-primary)' : '2px solid transparent',
-                    color: isItemActive ? 'var(--color-text)' : 'var(--color-text-muted)',
-                    boxShadow: isItemActive ? 'inset 0 0 8px rgba(124, 58, 237, 0.15)' : 'none',
-                    borderRadius: 'var(--radius-sm)',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    transition: 'all 0.15s ease'
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isItemActive) {
-                      e.currentTarget.style.color = 'var(--color-text)';
-                      e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isItemActive) {
-                      e.currentTarget.style.color = 'var(--color-text-muted)';
-                      e.currentTarget.style.background = 'transparent';
-                    }
-                  }}
-                >
-                  <item.icon size={13} style={{ flexShrink: 0, color: isItemActive ? 'var(--color-primary)' : 'inherit' }} />
-                  {!isSidebarCollapsed && <span>{item.label}</span>}
-                </button>
-              );
-            });
+            const menuGroups = [
+              {
+                heading: 'STUDY',
+                items: [
+                  { label: 'Dashboard', icon: Layout, action: () => handleOpenTab({ id: 'dashboard', title: 'Dashboard', type: 'dashboard' }) },
+                  { label: 'Chapters', icon: Book, action: () => handleOpenTab({ id: 'chapters', title: 'Chapters', type: 'chapters' }) },
+                  { label: 'AI Tutor', icon: Sparkles, action: () => handleOpenTab({ id: 'ai-command', title: 'AI Command Center', type: 'ai-command' }) },
+                  { label: 'Knowledge Graph', icon: Palette, action: () => handleOpenTab({ id: 'graph', title: 'Graph View', type: 'graph' }) },
+                  { label: 'Spaced Study', icon: Brain, action: () => handleOpenTab({ id: 'study', title: 'Study Active Recall', type: 'study' }) }
+                ]
+              },
+              {
+                heading: 'PROGRESS & TUTOR',
+                items: [
+                  { label: 'Analytics', icon: FileText, action: () => handleOpenTab({ id: 'analytics', title: 'Analytics', type: 'analytics' }) },
+                  { label: 'Curriculum Builder', icon: Palette, action: () => handleOpenTab({ id: 'tutor-curriculum', title: 'Curriculum Builder', type: 'tutor-curriculum' }) },
+                  { label: 'Homework', icon: ClipboardList, action: () => handleOpenTab({ id: 'homework', title: 'Assigned Homework', type: 'student-homework' }) }
+                ]
+              }
+            ];
+
+            return menuGroups.map((group) => (
+              <div key={group.heading} style={{ marginBottom: '6px' }}>
+                {!isSidebarCollapsed && (
+                  <div style={{ fontSize: '9px', fontWeight: 700, letterSpacing: '0.08em', color: 'var(--color-text-faint)', padding: '6px 12px 4px' }}>
+                    {group.heading}
+                  </div>
+                )}
+                {group.items.map((item, idx) => {
+                  const isItemActive = activeMenuLabel === item.label;
+                  return (
+                    <button
+                      key={idx}
+                      onClick={item.action}
+                      className="glass-btn"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '7px 12px',
+                        width: '100%',
+                        background: isItemActive ? 'rgba(124, 58, 237, 0.1)' : 'transparent',
+                        border: 'none',
+                        borderLeft: isItemActive ? '2px solid var(--color-primary)' : '2px solid transparent',
+                        color: isItemActive ? 'var(--color-text)' : 'var(--color-text-muted)',
+                        boxShadow: isItemActive ? 'inset 0 0 8px rgba(124, 58, 237, 0.15)' : 'none',
+                        borderRadius: 'var(--radius-sm)',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        transition: 'all 0.15s ease'
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!isItemActive) {
+                          e.currentTarget.style.color = 'var(--color-text)';
+                          e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
+                        }
+                      }}
+                      onMouseLeave={(e) => {
+                        if (!isItemActive) {
+                          e.currentTarget.style.color = 'var(--color-text-muted)';
+                          e.currentTarget.style.background = 'transparent';
+                        }
+                      }}
+                    >
+                      <item.icon size={14} style={{ color: isItemActive ? 'var(--color-primary)' : 'inherit', flexShrink: 0 }} />
+                      {!isSidebarCollapsed && <span>{item.label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            ));
           })()}
 
           {/* Chapters Explorer section */}
